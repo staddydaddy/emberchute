@@ -50,7 +50,7 @@ The new settings are fields on `GET`/`POST /api/config`. See [doc/api.md](doc/ap
 - On EmberChute firmware: Settings to set the grill's API password and the backup hotspot's password or off switch.
 - **Grill rescue**: when the grill is off your Wi-Fi (new router, new password, outage), the app joins the grill's hotspot itself and lets you pick a network. Phone browsers often can't reach the hotspot page, because Android keeps traffic on mobile data when a Wi-Fi network has no internet. Needs Android 10 or newer. An always-on VPN set to block connections without the VPN stops it (and any browser) reaching the hotspot: turn the VPN off for a minute.
 
-Build it with [`app/build-android.sh`](app/build-android.sh). [`app/mock/mockgrill.py`](app/mock/mockgrill.py) is a fake grill for testing without one.
+Build it with [`app/build-android.sh`](app/build-android.sh). An iPhone version is in progress: [`app/ios/`](app/ios) compiles (`EC_MAC=user@your-mac app/ios/build.sh`) but isn't signed or tested on a phone yet. On iPhone, cook logging and alerts only run while the app is open (iOS pauses apps in the background), so the screen stays on during a cook. [`app/mock/mockgrill.py`](app/mock/mockgrill.py) is a fake grill for testing without one.
 
 ## Install the firmware
 

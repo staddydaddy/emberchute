@@ -5,6 +5,7 @@
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
+const IOS = NATIVE && Capacitor.getPlatform && Capacitor.getPlatform() === 'ios';
 const Grill = NATIVE ? Capacitor.Plugins.Grill : null;
 const Http = NATIVE ? Capacitor.Plugins.CapacitorHttp : null;
 const APP_VER = '@VER@';
@@ -687,7 +688,7 @@ function renderSettings() {
   $('#grillInfo').innerHTML = g ? `<div>Firmware</div><div>${esc(g.fw || 'FreeFall')} ${esc(g.version)}${g.build ? ' (' + esc(g.build) + ')' : ''}${g.branch && g.branch !== 'main' ? ' · ' + esc(g.branch) : ''}</div><div>Model</div><div>${esc(modelName(g.hw_model))}</div>${st && !('fan_pause' in st) ? '<div>Fan pause</div><div>needs FreeFall 0.3.0+</div>' : ''}<div>Grill ID</div><div>${esc(g.mac)}</div>` : '';
   renderPwCard(g);
   renderHotspotCard(g);
-  $('#aboutKv').innerHTML = `<div>App</div><div>EmberChute ${APP_VER.startsWith('@') ? 'dev' : APP_VER}</div><div>Cooks saved</div><div>${cooks().length}</div><div>Runs on</div><div>${NATIVE ? 'Android' : 'Browser'}</div>`;
+  $('#aboutKv').innerHTML = `<div>App</div><div>EmberChute ${APP_VER.startsWith('@') ? 'dev' : APP_VER}</div><div>Cooks saved</div><div>${cooks().length}</div><div>Runs on</div><div>${IOS ? 'iPhone' : NATIVE ? 'Android' : 'Browser'}</div>`;
 }
 function forgetGrill() {   // new address: drop everything shown from the old one
   st = null; lastOk = 0; fails = 0; connecting = true; lastPush = 0;
@@ -863,6 +864,7 @@ function openHotspotPassword() {
 /* ---------------- grill rescue: reach the grill on its backup hotspot ---------------- */
 // After about a minute without home Wi-Fi the grill opens its own hotspot (freefall_800_XXXXXX at 192.168.4.1).
 // A browser often can't reach it: Android keeps traffic on mobile data when a Wi-Fi network has no internet.
+// On iPhone the app asks iOS to join it (NEHotspotConfiguration).
 // The app joins it as an app-only network instead (Grill.joinHotspot), so that can't happen.
 const AP_DEFAULT_PW = { gravity_560: 'Gravity560', gravity_800: 'Gravity800', gravity_1150: 'Gravity1150', gravity_xt: 'GravityXT' };
 function leaveRescue() { if (rescueOn && NATIVE) Grill.leaveHotspot().catch(() => {}); rescueOn = false; }
@@ -887,7 +889,7 @@ function openRescue() {
   el.querySelector('#rsGo').onclick = async () => {
     const pw = inp.value;
     if (pw.length < 8 || pw.length > 63) { toast('The hotspot password is 8 to 63 characters', true); return; }
-    const go = el.querySelector('#rsGo'); go.disabled = true; go.textContent = 'Pick the grill in the box Android shows…';
+    const go = el.querySelector('#rsGo'); go.disabled = true; go.textContent = IOS ? 'Tap Join in the box iOS shows…' : 'Pick the grill in the box Android shows…';
     try {
       await Grill.joinHotspot({ prefix: 'freefall_', password: pw }); rescueOn = true;
       go.textContent = 'Connected to the hotspot';
@@ -1033,3 +1035,4 @@ loadHistory();
 setInterval(() => { if (active) renderCookbar(); if (st && st.timer_remaining_s > 0 && !busy) { st.timer_remaining_s--; $('#timerText').textContent = hms(st.timer_remaining_s); } }, 1000);
 setInterval(drawChart, 30000);
 if (active) syncWatch();
+if (IOS) { const h = document.querySelector('#alertsHint'); if (h) h.textContent = 'Alerts come from the phone while EmberChute is open. iPhone pauses apps in the background, so during a cook the screen stays on: keep EmberChute open. The grill keeps its own 12 h history, so the graph fills in either way.'; }
