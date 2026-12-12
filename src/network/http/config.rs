@@ -71,7 +71,14 @@ pub struct ApiDeviceConfig {
     #[serde(skip_deserializing)]
     pub api_password_set: bool,
     #[serde(default, skip_serializing)]
-    pub api_password: OptionalField<String>,
+    api_password: OptionalField<String>,
+    // EmberChute: backup hotspot. `fallback_ap` omitted on POST = keep.
+    // Password: write-only like the others; null or "" = model default.
+    pub fallback_ap: Option<bool>,
+    #[serde(skip_deserializing)]
+    pub fallback_ap_password_set: bool,
+    #[serde(default, skip_serializing)]
+    fallback_ap_password: OptionalField<String>,
     // Device identity/build metadata, output-only (populated from efuse and
     // build.rs env vars on GET, ignored on POST).
     #[serde(skip_deserializing)]
@@ -143,6 +150,9 @@ impl From<DeviceConfig> for ApiDeviceConfig {
             mdns_hostname: config.mdns_hostname.into(),
             api_password_set: !config.api_password.as_str().is_empty(),
             api_password: OptionalField::Missing,
+            fallback_ap: Some(config.fallback_ap),
+            fallback_ap_password_set: !config.fallback_ap_password.as_str().is_empty(),
+            fallback_ap_password: OptionalField::Missing,
             mac_address: {
                 let bytes = esp_hal::efuse::base_mac_address();
                 let bytes = bytes.as_bytes();
@@ -262,6 +272,12 @@ impl ApiDeviceConfig {
                 OptionalField::Value(password) => device_config::api_password(password)?,
                 OptionalField::Null => device_config::api_password("")?,
                 OptionalField::Missing => current.api_password,
+            },
+            fallback_ap: self.fallback_ap.unwrap_or(current.fallback_ap),
+            fallback_ap_password: match &self.fallback_ap_password {
+                OptionalField::Value(password) => device_config::fallback_ap_password(password)?,
+                OptionalField::Null => device_config::fallback_ap_password("")?,
+                OptionalField::Missing => current.fallback_ap_password,
             },
         })
     }

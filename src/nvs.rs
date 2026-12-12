@@ -18,7 +18,7 @@ use log::{error, info};
 use crate::device_config::{
     ConfigError, DEVICE_CONFIG, DeviceConfig, FeedbackCombine, FeedbackSourceConfig, PIDConfig,
     TemperatureUnit, ThermistorCalCurvePoint, ThermistorCalibration, ThermocoupleCalibration,
-    WifiConfig, WifiMode, api_password, mdns_hostname,
+    WifiConfig, WifiMode, api_password, fallback_ap_password, mdns_hostname,
 };
 use crate::shared_flash;
 use crate::thermistor;
@@ -129,6 +129,8 @@ impl DeviceConfig {
 
         write_str(nvs, R1_KEY_MDNS_HOSTNAME, self.mdns_hostname.as_str());
         write_str(nvs, R1_KEY_API_PWD, self.api_password.as_str());
+        write_u8(nvs, R1_KEY_FB_AP_OFF, u8::from(!self.fallback_ap));
+        write_str(nvs, R1_KEY_FB_AP_PWD, self.fallback_ap_password.as_str());
 
         // Write accumulated flag bits
         flags.write(nvs, R1_KEY_FLAGS);
@@ -256,8 +258,10 @@ impl DeviceConfig {
             },
             wifi_config,
             mdns_hostname,
-            // Rev 0 predates the API password: off.
+            // Rev 0 predates the EmberChute settings: their defaults.
             api_password: defaults.api_password,
+            fallback_ap: defaults.fallback_ap,
+            fallback_ap_password: defaults.fallback_ap_password,
         }
     }
 
@@ -391,6 +395,18 @@ impl DeviceConfig {
             wifi_config,
             mdns_hostname,
             api_password,
+            fallback_ap: nvs
+                .get::<u8>(NAMESPACE, R1_KEY_FB_AP_OFF)
+                .map(|off| off == 0)
+                .unwrap_or(defaults.fallback_ap),
+            fallback_ap_password: match read_str(nvs, R1_KEY_FB_AP_PWD) {
+                Some(p) => or_default(
+                    "backup hotspot password",
+                    fallback_ap_password(&p),
+                    defaults.fallback_ap_password,
+                ),
+                None => defaults.fallback_ap_password,
+            },
         }
     }
 
@@ -626,6 +642,8 @@ const R1_KEY_WIFI_SSID: &Key = &Key::from_str("wifi_ssid");
 const R1_KEY_WIFI_PWD: &Key = &Key::from_str("wifi_pwd");
 const R1_KEY_MDNS_HOSTNAME: &Key = &Key::from_str("mdns_host");
 const R1_KEY_API_PWD: &Key = &Key::from_str("api_pwd");
+const R1_KEY_FB_AP_OFF: &Key = &Key::from_str("fb_ap_off");
+const R1_KEY_FB_AP_PWD: &Key = &Key::from_str("fb_ap_pwd");
 
 fn r1_read_thermistor_cals(
     nvs: &mut shared_flash::FlashNvs,

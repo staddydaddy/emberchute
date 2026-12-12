@@ -348,6 +348,15 @@ impl WifiConfig {
     }
 }
 
+/// Backup-hotspot password (EmberChute): empty = the model's published
+/// default, otherwise a WPA2 passphrase (8-63 characters).
+pub fn fallback_ap_password(password: &str) -> Result<FixedStr<63>, ConfigError> {
+    match FixedStr::<63>::try_from(password) {
+        Ok(p) if matches!(p.len(), 0 | 8..=63) => Ok(p),
+        _ => Err("Invalid backup hotspot password length, must be 0 (model default) or between 8 and 63 characters"),
+    }
+}
+
 /// API password (EmberChute): empty turns the check off; otherwise every
 /// `/api/` request must carry `Authorization: Bearer <password>`.
 /// Printable ASCII without spaces, so it can go in a header unchanged.
@@ -397,6 +406,27 @@ pub struct DeviceConfig {
     pub mdns_hostname: FixedStr<63>,
     /// Empty = API open (upstream behaviour).
     pub api_password: FixedStr<63>,
+    /// EmberChute: whether losing the stored network opens the backup
+    /// hotspot at all (false = keep retrying the network instead).
+    pub fallback_ap: bool,
+    /// EmberChute: password of the backup hotspot; empty = model default.
+    pub fallback_ap_password: FixedStr<63>,
+}
+
+impl DeviceConfig {
+    /// The access point to open when the stored station network can't be
+    /// reached, or `None` when the backup hotspot is turned off.
+    pub fn fallback_wifi(&self) -> Option<WifiConfig> {
+        if !self.fallback_ap {
+            return None;
+        }
+        let mut ap = WifiConfig::default();
+        ap.mode = WifiMode::AccessPoint;
+        if !self.fallback_ap_password.as_str().is_empty() {
+            ap.password = self.fallback_ap_password;
+        }
+        Some(ap)
+    }
 }
 
 impl Default for DeviceConfig {
@@ -443,6 +473,8 @@ impl Default for DeviceConfig {
             },
             mdns_hostname: MODEL_DEFAULTS.mdns_hostname.try_into().unwrap(),
             api_password: "".try_into().unwrap(),
+            fallback_ap: true,
+            fallback_ap_password: "".try_into().unwrap(),
         }
     }
 }

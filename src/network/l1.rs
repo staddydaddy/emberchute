@@ -5,13 +5,13 @@ use heapless::Vec as HeaplessVec;
 
 use core::net::Ipv4Addr;
 
-use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_futures::select::{Either, Either4, select, select4};
 use embassy_net::{Config as NetConfig, Ipv4Cidr, StaticConfigV4};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex as AsyncMutex;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::Receiver;
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use esp_radio::wifi::{
     AuthenticationMethod, Config as WifiConfig, Interface, Interfaces, WifiController, WifiError,
     ap::{AccessPointConfig, AccessPointInfo},
@@ -33,6 +33,54 @@ pub const AP_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
 
 /// Station connection timeouts
 pub const STATION_CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// EmberChute: the backup hotspot stays up at least this long, then the
+/// stored network is tried again (once nobody has used the hotspot for
+/// FALLBACK_IDLE). Upstream stays on the hotspot until a reboot.
+pub const FALLBACK_HOLD: Duration = Duration::from_secs(5 * 60);
+pub const FALLBACK_IDLE: Duration = Duration::from_secs(3 * 60);
+
+/// What to run after the stored station network couldn't be reached: the
+/// backup hotspot, or (hotspot turned off) the same network again.
+fn after_station_failure(station: device_config::WifiConfig) -> device_config::WifiConfig {
+    match device_config::DEVICE_CONFIG.anon_receiver().try_get() {
+        Some(config) => config.fallback_wifi().unwrap_or_else(|| {
+            info!("[wifi] backup hotspot is off, retrying '{}'", station.ssid.as_str());
+            station
+        }),
+        None => device_config::WifiConfig::default(),
+    }
+}
+
+/// In the backup hotspot (stored mode is station, running as an AP): after
+/// FALLBACK_HOLD, once idle, return the stored network to try it again.
+/// Otherwise never returns.
+async fn fallback_expiry(
+    running: device_config::WifiConfig,
+    entered: Instant,
+) -> device_config::WifiConfig {
+    let stored = device_config::DEVICE_CONFIG
+        .anon_receiver()
+        .try_get()
+        .map(|config| config.wifi_config);
+    match stored {
+        Some(stored)
+            if stored.mode == device_config::WifiMode::Station
+                && running.mode == device_config::WifiMode::AccessPoint =>
+        {
+            loop {
+                Timer::after(Duration::from_secs(15)).await;
+                if entered.elapsed() >= FALLBACK_HOLD
+                    && crate::network::http::since_last_request() >= FALLBACK_IDLE
+                {
+                    info!("[wifi] backup hotspot idle, trying '{}' again", stored.ssid.as_str());
+                    return stored;
+                }
+            }
+        }
+        _ => core::future::pending().await,
+    }
+}
 pub const STATION_RETRY_DELAY: Duration = Duration::from_secs(5);
 
 /// Maximum number of access points to return from WiFi scan.
@@ -194,7 +242,7 @@ pub async fn init(
                     "[wifi] couldn't connect within {}s, falling back to AP mode",
                     STATION_CONNECT_TIMEOUT.as_secs()
                 );
-                *wifi_config = device_config::WifiConfig::default();
+                *wifi_config = after_station_failure(*wifi_config);
                 return Err(());
             }
             Ok((
@@ -244,12 +292,14 @@ pub async fn run(
     config_rx: &mut Receiver<'_, CriticalSectionRawMutex, device_config::DeviceConfig, 1>,
     wifi_config: device_config::WifiConfig,
 ) -> device_config::WifiConfig {
+    let entered = Instant::now();
     loop {
         // Wait for a wifi event
-        let event = select3(
+        let event = select4(
             wait_for_station_disconnect(controller, wifi_config.mode),
             wait_for_config_change(config_rx, wifi_config),
             WIFI_SCAN_REQUEST.wait(),
+            fallback_expiry(wifi_config, entered),
         )
         .await;
 
@@ -258,7 +308,7 @@ pub async fn run(
             // When we disconnected from the configured station, initially try to reconnect.
             // If we cannot reconnect withtin the STATION_CONNECT_TIMEOUT, return a default WiFi configuration
             // to trigger a full reinitialization of the network stack in fallback AP mode.
-            Either3::First(()) => {
+            Either4::First(()) => {
                 info!("[wifi] disconnected, reconnecting");
                 if station_connect(controller).await {
                     info!("[wifi] reconnected");
@@ -267,21 +317,21 @@ pub async fn run(
                         "[wifi] couldn't reconnect within {}s, falling back to AP mode",
                         STATION_CONNECT_TIMEOUT.as_secs()
                     );
-                    return device_config::WifiConfig::default();
+                    return after_station_failure(wifi_config);
                 }
             }
 
             // WiFi Config Change Event:
             // When the WiFi configuration changes, return from the l1 maintenance task with
             // the new configuration to trigger a fully reinit of the network stack.
-            Either3::Second(new_wifi_config) => {
+            Either4::Second(new_wifi_config) => {
                 return new_wifi_config;
             }
 
             // WiFi Scan Request Event:
             // The wifi_scan endpoint has requested a network scan. Trigger the scan and return the top
             // WIFI_SCAN_MAX_RESULTS results through the WIFI_SCAN_RESULT signal.
-            Either3::Third(()) => {
+            Either4::Third(()) => {
                 info!("[wifi] Starting WiFi netowrk scan");
                 WIFI_SCAN_RESULT.signal(filter_scan_results(
                     controller
@@ -293,6 +343,11 @@ pub async fn run(
                         )
                         .await,
                 ));
+            }
+
+            // Backup hotspot expired (EmberChute): try the stored network again.
+            Either4::Fourth(stored) => {
+                return stored;
             }
         }
     }

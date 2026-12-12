@@ -60,6 +60,8 @@ fn fields(c: &DeviceConfig) -> Vec<(&'static str, String)> {
     fields.push(("wifi_password", c.wifi_config.password.as_str().into()));
     fields.push(("mdns_hostname", c.mdns_hostname.as_str().into()));
     fields.push(("api_password", c.api_password.as_str().into()));
+    fields.push(("fallback_ap", c.fallback_ap.to_string()));
+    fields.push(("fallback_ap_password", c.fallback_ap_password.as_str().into()));
     fields
 }
 
@@ -107,6 +109,8 @@ fn custom_config() -> DeviceConfig {
         wifi_config: WifiConfig::new(WifiMode::Station, "HomeNet", "correct horse").unwrap(),
         mdns_hostname: mdns_hostname("smoker").unwrap(),
         api_password: api_password("brisket-sauce").unwrap(),
+        fallback_ap: false,
+        fallback_ap_password: fallback_ap_password("private-hotspot").unwrap(),
     }
 }
 

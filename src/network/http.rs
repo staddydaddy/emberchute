@@ -103,6 +103,16 @@ const CORS_PREFLIGHT: Option<[(&str, &str); 4]> = match CORS_ALLOW_ORIGIN {
 // slows guessing (each of the MAX_CONNECTIONS threads waits on its own).
 const AUTH_FAIL_DELAY: Duration = Duration::from_millis(400);
 
+// When the last HTTP request arrived (seconds since boot; the ESP32 has no
+// 64-bit atomics), so the backup hotspot doesn't close under someone using it.
+static LAST_REQUEST_S: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// How long since the last HTTP request of any kind.
+pub(crate) fn since_last_request() -> Duration {
+    let last = LAST_REQUEST_S.load(core::sync::atomic::Ordering::Relaxed) as u64;
+    Duration::from_secs(embassy_time::Instant::now().as_secs().saturating_sub(last))
+}
+
 fn needs_password(method: &str, path: &str) -> bool {
     path.starts_with("/api/") && method != "OPTIONS"
 }
@@ -147,6 +157,10 @@ impl<State, PathParameters> picoserve::routing::Layer<State, PathParameters> for
         request_parts: picoserve::request::RequestParts<'_>,
         response_writer: W,
     ) -> Result<picoserve::ResponseSent, W::Error> {
+        LAST_REQUEST_S.store(
+            embassy_time::Instant::now().as_secs() as u32,
+            core::sync::atomic::Ordering::Relaxed,
+        );
         if needs_password(request_parts.method(), request_parts.path().encoded()) {
             let password = crate::device_config::DEVICE_CONFIG
                 .anon_receiver()
