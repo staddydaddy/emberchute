@@ -15,6 +15,23 @@ const SERVER_PORT: u16 = 67;
 const CLIENT_PORT: u16 = 68;
 const MAX_LEASES: usize = 8;
 
+// EmberChute: when a client last got or renewed an address here (seconds
+// since boot, plus one; 0 = never). A phone that joins the backup hotspot
+// counts as using it for a while even if it never loads a page: Android
+// often keeps traffic on mobile data when a Wi-Fi network has no internet.
+static LAST_LEASE_S: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// How long since a client last got or renewed an address, or `None` if none
+/// ever has.
+pub(crate) fn since_last_lease() -> Option<embassy_time::Duration> {
+    match LAST_LEASE_S.load(core::sync::atomic::Ordering::Relaxed) {
+        0 => None,
+        last => Some(embassy_time::Duration::from_secs(
+            Instant::now().as_secs().saturating_sub(u64::from(last) - 1),
+        )),
+    }
+}
+
 /// Serves DHCP leases to clients joining the device's access point, handing out
 /// addresses from the `.50`-`.200` range of `server_ip`'s /24.
 pub async fn run(net_stack: Stack<'_>, server_ip: Ipv4Addr) -> ! {
@@ -73,6 +90,11 @@ pub async fn run(net_stack: Stack<'_>, server_ip: Ipv4Addr) -> ! {
         } else {
             CLIENT_PORT
         };
+
+        LAST_LEASE_S.store(
+            (Instant::now().as_secs() as u32).saturating_add(1),
+            core::sync::atomic::Ordering::Relaxed,
+        );
 
         let mut out = [0u8; 576];
         match reply.encode(&mut out) {

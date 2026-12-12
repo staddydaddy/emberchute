@@ -247,15 +247,18 @@ async fn serve_connection(net_stack: Stack<'_>) {
         )
         .route(
             "/api/status",
-            get::<&RefCell<ConnectionState>, (), _, _>(status::handle_status),
+            get::<&RefCell<ConnectionState>, (), _, _>(status::handle_status)
+                .options(handle_options),
         )
         .route(
             "/api/history",
-            get::<&RefCell<ConnectionState>, (), _, _>(history::handle_history),
+            get::<&RefCell<ConnectionState>, (), _, _>(history::handle_history)
+                .options(handle_options),
         )
         .route(
             "/api/raw",
-            get::<&RefCell<ConnectionState>, (), _, _>(raw::handle_raw),
+            get::<&RefCell<ConnectionState>, (), _, _>(raw::handle_raw)
+                .options(handle_options),
         )
         .route(
             "/api/control",
@@ -281,7 +284,8 @@ async fn serve_connection(net_stack: Stack<'_>) {
         )
         .route(
             "/api/wifi_scan",
-            get::<&RefCell<ConnectionState>, (), _, _>(wifi_scan::handle_wifi_scan_get),
+            get::<&RefCell<ConnectionState>, (), _, _>(wifi_scan::handle_wifi_scan_get)
+                .options(handle_options),
         );
     #[cfg(dev_api)]
     let app = app.route(

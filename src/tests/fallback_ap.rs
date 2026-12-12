@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::{device_config, join_access_point, post_config, read_device_config, setup_sim, wait_for_join};
 use crate::device_config::{DeviceConfig, WifiConfig, WifiMode, fallback_ap_password};
-use crate::network::l1::{FALLBACK_HOLD, FALLBACK_IDLE, STATION_CONNECT_TIMEOUT};
+use crate::network::l1::{FALLBACK_HOLD, FALLBACK_IDLE, FALLBACK_JOIN_GRACE, STATION_CONNECT_TIMEOUT};
 
 const PRIVATE: &str = "hotspot-only-7";
 
@@ -75,12 +75,13 @@ fn after_an_outage_it_goes_back_home_without_a_reboot() {
     let owner = WifiClient::new(&mut sim, WifiConfig::default().ssid.as_str(), PRIVATE);
     assert!(sim.run_until(Duration::from_secs(30), || owner.http().is_some()), "no backup hotspot");
 
-    // Home is back; nobody uses the hotspot, so it tries home again.
+    // Home is back; nobody uses the hotspot (the owner only joined), so once
+    // the join grace is over it tries home again.
     network.lock().unwrap().set_in_range(true);
     let http = wait_for_join(
         &mut sim,
         &network,
-        secs(FALLBACK_HOLD) + secs(STATION_CONNECT_TIMEOUT) + Duration::from_secs(60),
+        secs(FALLBACK_HOLD.max(FALLBACK_JOIN_GRACE)) + secs(STATION_CONNECT_TIMEOUT) + Duration::from_secs(60),
     );
     assert_eq!(http.get(&mut sim, "/api/status").status, 200);
 }
@@ -113,6 +114,33 @@ fn the_backup_hotspot_stays_up_while_in_use() {
         &mut sim,
         &network,
         secs(FALLBACK_IDLE) + secs(STATION_CONNECT_TIMEOUT) + Duration::from_secs(60),
+    );
+}
+
+#[freefall_test::test]
+fn a_phone_that_joins_holds_the_hotspot_for_a_while_even_without_loading_a_page() {
+    // Android often keeps traffic on mobile data when a Wi-Fi network has no
+    // internet, so a phone can be joined but never reach the page.
+    let (mut sim, _tb) = setup_sim(Config::default(), Some(&home(true, PRIVATE)));
+    let network = WifiNetwork::new(&mut sim, "HomeNet", "correct horse", Ipv4Addr::new(192, 168, 1, 1));
+    network.lock().unwrap().set_in_range(false);
+    let phone = WifiClient::new(&mut sim, WifiConfig::default().ssid.as_str(), PRIVATE);
+    assert!(
+        sim.run_until(secs(STATION_CONNECT_TIMEOUT) + Duration::from_secs(60), || phone.address().is_some()),
+        "phone got no address from the backup hotspot"
+    );
+    network.lock().unwrap().set_in_range(true);
+
+    // Past the hold and idle times (when it used to leave), it is still up.
+    sim.run_for(secs(FALLBACK_HOLD) + secs(FALLBACK_IDLE) + Duration::from_secs(30));
+    assert!(phone.associated(), "hotspot closed under a phone that just joined");
+    assert!(!network.lock().unwrap().device_joined());
+
+    // Still joined, but the phone can't keep it forever: it goes home.
+    wait_for_join(
+        &mut sim,
+        &network,
+        secs(FALLBACK_JOIN_GRACE) + secs(STATION_CONNECT_TIMEOUT) + Duration::from_secs(60),
     );
 }
 

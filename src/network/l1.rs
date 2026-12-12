@@ -39,6 +39,10 @@ pub const STATION_CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
 /// FALLBACK_IDLE). Upstream stays on the hotspot until a reboot.
 pub const FALLBACK_HOLD: Duration = Duration::from_secs(5 * 60);
 pub const FALLBACK_IDLE: Duration = Duration::from_secs(3 * 60);
+/// EmberChute: a phone that joins the hotspot holds it this long, even if it
+/// never loads a page. Bounded, so a phone that stays joined (say it saved
+/// the hotspot) cannot keep the grill off the home network for good.
+pub const FALLBACK_JOIN_GRACE: Duration = Duration::from_secs(10 * 60);
 
 /// What to run after the stored station network couldn't be reached: the
 /// backup hotspot, or (hotspot turned off) the same network again.
@@ -53,7 +57,8 @@ fn after_station_failure(station: device_config::WifiConfig) -> device_config::W
 }
 
 /// In the backup hotspot (stored mode is station, running as an AP): after
-/// FALLBACK_HOLD, once idle, return the stored network to try it again.
+/// FALLBACK_HOLD, once idle (no request for FALLBACK_IDLE, no phone joined
+/// for FALLBACK_JOIN_GRACE), return the stored network to try it again.
 /// Otherwise never returns.
 async fn fallback_expiry(
     running: device_config::WifiConfig,
@@ -72,6 +77,8 @@ async fn fallback_expiry(
                 Timer::after(Duration::from_secs(15)).await;
                 if entered.elapsed() >= FALLBACK_HOLD
                     && crate::network::http::since_last_request() >= FALLBACK_IDLE
+                    && crate::network::dhcp::since_last_lease()
+                        .is_none_or(|since| since >= FALLBACK_JOIN_GRACE)
                 {
                     info!("[wifi] backup hotspot idle, trying '{}' again", stored.ssid.as_str());
                     return stored;

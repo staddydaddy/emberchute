@@ -337,7 +337,10 @@ let it boot once (that erases the stored password), then install the normal imag
 
 If home Wi-Fi can't be reached within 60 s, the grill opens its backup hotspot (with `fallback_ap_password` when set), or, with
 `fallback_ap: false`, keeps retrying home Wi-Fi without ever opening one. From the hotspot it retries home Wi-Fi after 5 minutes,
-once the hotspot has been idle (no HTTP requests) for 3 minutes.
+once the hotspot has been idle (no HTTP requests) for 3 minutes and no client has joined it (taken or renewed a DHCP lease) for
+10 minutes. Joining counts on its own because phones often keep traffic on mobile data when a Wi-Fi network has no internet, so a
+joined phone may not reach the page at first. The 10 minutes are counted from the join, so a phone that stays joined can't keep
+the grill off its home network for good.
 
 Note: with `fallback_ap: false`, nobody (including you) can reach the grill over Wi-Fi while home Wi-Fi is down. Change the grill's
 Wi-Fi settings *before* changing your router's network name or password.

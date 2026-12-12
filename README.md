@@ -28,7 +28,7 @@ Stock FreeFall trusts the local network completely:
 | **API password** | When set, every `/api/` request needs `Authorization: Bearer <password>`, including firmware updates. Wrong or missing passwords get `401` after a 400 ms delay. The comparison is constant-time. The grill's own web page asks for the password once. | Off |
 | **Private hotspot password** | The backup hotspot uses your own WPA2 password instead of the published one. | Published default |
 | **Hotspot off switch** | Never open a backup hotspot. The grill keeps retrying home Wi-Fi instead. | Hotspot on |
-| **Back home on its own** | From the backup hotspot, the grill retries home Wi-Fi after 5 minutes, once nobody has used the hotspot for 3 minutes. Stock FreeFall stays on the hotspot until it restarts. | Always on |
+| **Back home on its own** | From the backup hotspot, the grill retries home Wi-Fi after 5 minutes, once nobody has used the hotspot for 3 minutes and no phone has joined it for 10. Stock FreeFall stays on the hotspot until it restarts. | Always on |
 | **Recovery build** | A special image that erases a forgotten API password on boot (flash over USB). | n/a |
 
 Until you set these, EmberChute behaves exactly like FreeFall 0.3.2. Its settings, network name (`freefall800.local`) and hotspot name are
