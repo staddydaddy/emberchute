@@ -4,7 +4,7 @@ import os
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ICON = Image.open(os.path.join(HERE, "..", "..", "app", "icon-src.png")).convert("RGBA")
+ICON = Image.open(os.path.join(HERE, "logo-1024.png")).convert("RGBA")
 FONT = os.path.join(HERE, "fonts", "Montserrat-wght.ttf")
 BG = (13, 17, 23)
 WHITE = (240, 244, 248)
@@ -59,7 +59,7 @@ def card(w, h, icon_px, title_px, tag, tag_px, sub=None):
     return img.convert("RGB")
 
 
-out = os.path.join(HERE, "out")
+out = HERE
 os.makedirs(out, exist_ok=True)
 card(1600, 440, 300, 128, "Hardened firmware and app for Masterbuilt Gravity grills",
      34, "Based on FreeFall by prbs23 · GPL-3.0").save(os.path.join(out, "banner.png"))
