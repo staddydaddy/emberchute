@@ -274,3 +274,8 @@ input[type=range] { width: 100%; margin: 4px 0 16px; accent-color: var(--ember);
 body.stale .hero, body.stale .probes, body.stale .chart-card { opacity: .45; filter: grayscale(.6); transition: opacity .3s; }
 
 .warn-t { color: var(--warn); }
+/* grill rescue */
+.row-btns { flex-wrap: wrap; }
+.netlist { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.netrow { display: flex; justify-content: space-between; align-items: center; text-align: left; padding: 12px 14px; font-size: 15px; }
+.netrow .sig { opacity: .7; font-size: 13px; margin-left: 10px; white-space: nowrap; }

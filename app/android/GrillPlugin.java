@@ -5,7 +5,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
+import android.net.wifi.WifiNetworkSpecifier;
+import android.os.PatternMatcher;
 import android.os.Build;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -24,7 +30,10 @@ import java.nio.file.Files;
  *  startWatch({host,id,title,unitF,probe,almost,almostC,pit,pitDevC,timer,lost}) / stopWatch(): the cook recorder + alerts service
  *  readSamples({id}) / deleteSamples({id}): the service's JSON-lines log for a cook
  *  writeFile / readFile / deleteFile({name[,text]}): saved cook graphs (app-private files/cooks/)
- *  share({name,text,mime}): Android share sheet (CSV export). */
+ *  share({name,text,mime}): Android share sheet (CSV export).
+ *  joinHotspot({prefix,password}) / leaveHotspot(): grill rescue (2026-12-12). Joins the grill's backup hotspot as an
+ *  app-only network (Android 10+ asks the user to pick it) and routes this app's traffic through it, so mobile data
+ *  can't take over the way it does when a browser is pointed at a Wi-Fi network with no internet. */
 @CapacitorPlugin(name = "Grill")
 public class GrillPlugin extends Plugin {
     static final String PREFS = "grill_watch";
@@ -126,5 +135,60 @@ public class GrillPlugin extends Plugin {
         JSObject r = new JSObject();
         try { r.put("text", f.exists() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : ""); call.resolve(r); }
         catch (Exception ex) { call.reject(ex.toString()); }
+    }
+
+    /* ---------------- grill rescue: the backup hotspot as an app-only network ---------------- */
+    private ConnectivityManager.NetworkCallback hotspotCb;
+
+    @PluginMethod
+    public void joinHotspot(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) { call.reject("Needs Android 10 or newer"); return; }
+        String prefix = call.getString("prefix", "freefall_");
+        String pw = call.getString("password", "");
+        if (pw.length() < 8 || pw.length() > 63) { call.reject("The hotspot password is 8 to 63 characters"); return; }
+        ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        dropHotspot(cm);
+        WifiNetworkSpecifier spec = new WifiNetworkSpecifier.Builder()
+                .setSsidPattern(new PatternMatcher(prefix, PatternMatcher.PATTERN_PREFIX))
+                .setWpa2Passphrase(pw).build();
+        NetworkRequest req = new NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .setNetworkSpecifier(spec).build();
+        final boolean[] done = { false };
+        ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network n) {
+                cm.bindProcessToNetwork(n);
+                if (!done[0]) { done[0] = true; call.resolve(); }
+            }
+            @Override public void onUnavailable() {
+                if (hotspotCb == this) hotspotCb = null;
+                if (!done[0]) { done[0] = true; call.reject("No grill hotspot joined"); }
+            }
+            @Override public void onLost(Network n) {
+                if (hotspotCb == this) cm.bindProcessToNetwork(null);
+            }
+        };
+        hotspotCb = cb;
+        try { cm.requestNetwork(req, cb, 120000); }
+        catch (Exception ex) { hotspotCb = null; call.reject(ex.toString()); }
+    }
+
+    @PluginMethod
+    public void leaveHotspot(PluginCall call) {
+        dropHotspot((ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE));
+        call.resolve();
+    }
+
+    private void dropHotspot(ConnectivityManager cm) {
+        if (hotspotCb == null) return;
+        cm.bindProcessToNetwork(null);
+        try { cm.unregisterNetworkCallback(hotspotCb); } catch (Exception ignored) { }
+        hotspotCb = null;
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        dropHotspot((ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE));
     }
 }

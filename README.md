@@ -48,6 +48,7 @@ The new settings are fields on `GET`/`POST /api/config`. See [doc/api.md](doc/ap
 - Cook logging that keeps running in the background with the screen off. Alerts for probe targets, pit drift, the timer and a lost connection.
 - Finds the grill on the network by itself.
 - On EmberChute firmware: Settings to set the grill's API password and the backup hotspot's password or off switch.
+- **Grill rescue**: when the grill is off your Wi-Fi (new router, new password, outage), the app joins the grill's hotspot itself and lets you pick a network. Phone browsers often can't reach the hotspot page, because Android keeps traffic on mobile data when a Wi-Fi network has no internet. Needs Android 10 or newer.
 
 Build it with [`app/build-android.sh`](app/build-android.sh). [`app/mock/mockgrill.py`](app/mock/mockgrill.py) is a fake grill for testing without one.
 

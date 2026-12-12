@@ -698,6 +698,7 @@ $('#btnTestHost').onclick = async () => {
     toast('No grill at ' + h + '. On Tailscale? On home Wi-Fi?', true);
   }
 };
+$('#btnRescue').onclick = openRescue;
 $('#btnFindGrill').onclick = async () => {
   if (scanning) return;
   toast('Searching your network…');
@@ -814,7 +815,7 @@ function renderHotspotCard(g) {
   $('#hsBtns').innerHTML = g.fbOn ? `<button class="btn" id="btnHsPw">${g.fbPwSet ? 'Change password' : 'Set private password'}</button>`
     + (g.fbPwSet ? '<button class="btn" id="btnHsDefault">Use default</button>' : '') : '';
   if ($('#btnHsPw')) $('#btnHsPw').onclick = openHotspotPassword;
-  if ($('#btnHsDefault')) $('#btnHsDefault').onclick = () => saveHotspot({ fallback_ap_password: null }, 'Hotspot back to the default password');
+  if ($('#btnHsDefault')) $('#btnHsDefault').onclick = async () => { if (await saveHotspot({ fallback_ap_password: null }, 'Hotspot back to the default password')) store.del('hspw'); };
 }
 async function saveHotspot(patch, msg) {
   try {
@@ -847,9 +848,145 @@ function openHotspotPassword() {
   el.querySelector('#hsSave').onclick = async () => {
     if (a.value.length < 8 || a.value.length > 63) { toast('8 to 63 characters', true); return; }
     if (a.value !== b.value) { toast("The two don't match", true); return; }
-    if (await saveHotspot({ fallback_ap_password: a.value }, 'Hotspot password saved')) closeSheet();
+    if (await saveHotspot({ fallback_ap_password: a.value }, 'Hotspot password saved')) { store.set('hspw', a.value); closeSheet(); }
   };
   setTimeout(() => a.focus(), 250);
+}
+
+/* ---------------- grill rescue: reach the grill on its backup hotspot ---------------- */
+// After about a minute without home Wi-Fi the grill opens its own hotspot (freefall_800_XXXXXX at 192.168.4.1).
+// A browser often can't reach it: Android keeps traffic on mobile data when a Wi-Fi network has no internet.
+// The app joins it as an app-only network instead (Grill.joinHotspot), so that can't happen.
+const AP_HOST = '192.168.4.1';
+const AP_DEFAULT_PW = { gravity_560: 'Gravity560', gravity_800: 'Gravity800', gravity_1150: 'Gravity1150', gravity_xt: 'GravityXT' };
+let rescueOn = false;
+function leaveRescue() { if (rescueOn && NATIVE) Grill.leaveHotspot().catch(() => {}); rescueOn = false; }
+
+function openRescue() {
+  if (!NATIVE) {
+    openSheet(`<h2>Grill rescue</h2>
+      <div class="hint">Join the Wi-Fi network named <b>freefall_…</b> with the hotspot password. Turn mobile data off for a minute, tap <b>Keep</b> or <b>Stay connected</b> if the phone warns about no internet, then open <b>http://${AP_HOST}</b> and pick your home network under Config → WiFi.</div>`);
+    return;
+  }
+  const g = store.get('grillcfg', {}) || {};
+  const pw0 = store.get('hspw', '') || (g.fbPwSet ? '' : AP_DEFAULT_PW[g.hw_model || grillModel] || '');
+  const el = openSheet(`<h2>Grill rescue</h2>
+    <div class="hint">For when the grill can't reach home Wi-Fi: a new router, a new Wi-Fi password, or an outage. After about a minute without home Wi-Fi it opens its own hotspot, <b>freefall_…</b>. The app joins it directly, so mobile data can't get in the way.</div>
+    <label class="field"><span>Hotspot password</span><input id="rsPw" type="password" autocapitalize="off" autocomplete="off" spellcheck="false" value="${esc(pw0)}"></label>
+    <label class="switch-row"><span>Show</span><input type="checkbox" id="rsShow"><i></i></label>
+    <div class="hint">${g.fbPwSet ? 'The private password you set for the backup hotspot.' : 'Unless you set a private one, it is the published default (Gravity800 on a Gravity 800).'}</div>
+    <button class="btn primary block" id="rsGo">Connect to the grill's hotspot</button>
+    <div id="rsBody"></div>`, leaveRescue);
+  const inp = el.querySelector('#rsPw');
+  el.querySelector('#rsShow').onchange = (e) => { inp.type = e.target.checked ? 'text' : 'password'; };
+  el.querySelector('#rsGo').onclick = async () => {
+    const pw = inp.value;
+    if (pw.length < 8 || pw.length > 63) { toast('The hotspot password is 8 to 63 characters', true); return; }
+    const go = el.querySelector('#rsGo'); go.disabled = true; go.textContent = 'Pick the grill in the box Android shows…';
+    try {
+      await Grill.joinHotspot({ prefix: 'freefall_', password: pw }); rescueOn = true;
+      go.textContent = 'Connected to the hotspot';
+      await rescueStart(el.querySelector('#rsBody'));
+    } catch (e) {
+      go.disabled = false; go.textContent = "Connect to the grill's hotspot";
+      toast("Didn't join. Is the hotspot up, and is the password right?", true);
+    }
+  };
+}
+
+async function rescueStart(box) {
+  box.innerHTML = '<div class="hint">Talking to the grill…</div>';
+  let c;
+  try { c = await api('GET', '/api/config', null, 6000, AP_HOST); }
+  catch (e) {
+    if (isLockReply(e)) { rescueUnlock(box); return; }
+    box.innerHTML = `<div class="hint">Joined, but the grill didn't answer at ${AP_HOST}.</div><button class="btn block" id="rsRetry">Try again</button>`;
+    box.querySelector('#rsRetry').onclick = () => rescueStart(box); return;
+  }
+  if (!isFreeFall(c)) { box.innerHTML = '<div class="hint">Something answered, but it is not a FreeFall grill.</div>'; return; }
+  const w = c.wifi_config || {};
+  box.innerHTML = `<div class="kv"><div>Grill</div><div>${esc(modelName(c.hw_model))} · ${esc(fwName(c))} ${esc(c.version || '')}</div>
+      <div>Home network saved</div><div>${w.station_mode ? esc(w.ssid) : 'none'}</div></div>
+    <div class="form-h">Networks the grill can see</div><div id="rsNets" class="hint">Scanning…</div>`;
+  rescueScan(box, c);
+}
+
+function rescueUnlock(box) {
+  box.innerHTML = `<div class="hint">This grill has a password. Enter it to go on.</div>
+    <label class="field"><span>Grill password</span><input id="rsApi" type="password" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+    <button class="btn primary block" id="rsApiGo">Unlock</button>`;
+  box.querySelector('#rsApiGo').onclick = async () => {
+    const v = box.querySelector('#rsApi').value; if (!v) return;
+    const old = grillPw; setGrillPw(v);
+    try { await api('GET', '/api/status', null, 5000, AP_HOST); rescueStart(box); }
+    catch (e) { setGrillPw(old); toast(isLockReply(e) ? 'Wrong password' : "Couldn't reach the grill", true); }
+  };
+}
+
+async function rescueScan(box, c) {
+  const list = box.querySelector('#rsNets');
+  let nets = [];
+  try { nets = await api('GET', '/api/wifi_scan', null, 20000, AP_HOST); } catch (e) { /* shown below */ }
+  const best = new Map();
+  for (const n of Array.isArray(nets) ? nets : []) if (n.ssid && (!best.has(n.ssid) || best.get(n.ssid).signal_strength < n.signal_strength)) best.set(n.ssid, n);
+  const saved = (c.wifi_config || {}).ssid;
+  const rows = [...best.values()].sort((a, b) => b.signal_strength - a.signal_strength);
+  list.className = 'netlist';
+  list.innerHTML = (rows.length ? rows.map((n) => `<button class="btn block netrow" data-ssid="${esc(n.ssid)}" data-lock="${n.password_protected ? 1 : 0}">${esc(n.ssid)}${n.password_protected ? ' 🔒' : ''}<span class="sig">${n.ssid === saved ? 'saved · ' : ''}${bars(n.signal_strength)}</span></button>`).join('')
+    : '<div class="hint">No networks found.</div>') + '<button class="btn block" id="rsRescan">Scan again</button>';
+  list.querySelector('#rsRescan').onclick = () => { list.className = 'hint'; list.textContent = 'Scanning…'; rescueScan(box, c); };
+  list.querySelectorAll('.netrow').forEach((b) => (b.onclick = () => rescuePick(box, c, b.dataset.ssid, b.dataset.lock === '1')));
+}
+const bars = (dbm) => (dbm >= -55 ? '▂▄▆█' : dbm >= -67 ? '▂▄▆' : dbm >= -78 ? '▂▄' : '▂');
+
+function rescuePick(box, c, ssid, locked) {
+  const w = c.wifi_config || {};
+  const keep = ssid === w.ssid && w.station_mode && w.password_set;
+  box.innerHTML = `<div class="form-h">Join ${esc(ssid)}</div>
+    ${locked ? `<label class="field"><span>Wi-Fi password</span><input id="rsWpw" type="password" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="${keep ? 'Blank keeps the saved password' : ''}"></label>
+    <label class="switch-row"><span>Show</span><input type="checkbox" id="rsWshow"><i></i></label>` : '<div class="hint">Open network: no password.</div>'}
+    <button class="btn primary block" id="rsSave">Send to the grill</button><button class="btn block" id="rsBack">Back</button>`;
+  const p = box.querySelector('#rsWpw');
+  if (p) box.querySelector('#rsWshow').onchange = (e) => { p.type = e.target.checked ? 'text' : 'password'; };
+  box.querySelector('#rsBack').onclick = () => rescueStart(box);
+  box.querySelector('#rsSave').onclick = async () => {
+    const wifi = { station_mode: true, ssid };
+    if (!locked) wifi.password = '';
+    else if (p.value) { if (p.value.length < 8 || p.value.length > 63) { toast('Wi-Fi passwords are 8 to 63 characters', true); return; } wifi.password = p.value; }
+    else if (!keep) { toast('Enter the Wi-Fi password', true); return; }
+    const body = Object.assign({}, c, { wifi_config: wifi });
+    for (const f of ['api_password_set', 'fallback_ap_password_set', 'hw_model', 'version', 'build_sha', 'build_branch', 'build_time', 'mac_address']) delete body[f];
+    box.innerHTML = '<div class="hint">Sending…</div>';
+    try { await api('POST', '/api/config', body, 6000, AP_HOST); }
+    catch (e) {
+      if (e instanceof ApiError) { box.innerHTML = `<div class="hint">The grill refused that: ${esc(e.message)}</div>`; return; }
+      /* no answer: it may have switched networks before replying */
+    }
+    leaveRescue();
+    rescueWaitHome(box, ssid, c.mac_address);
+  };
+}
+
+async function rescueWaitHome(box, ssid, mac) {
+  box.innerHTML = `<div class="hint">The grill is joining <b>${esc(ssid)}</b>. Waiting for it on your network…</div>`;
+  if (mac && !cfg.mac) { cfg.mac = mac; saveCfg(); }
+  const t0 = Date.now();
+  while (Date.now() - t0 < 120000) {
+    await new Promise((r) => setTimeout(r, 5000));
+    try { await api('GET', '/api/status', null, 3000); }
+    catch (e) {
+      if (!isLockReply(e)) {
+        if (Date.now() - t0 < 45000) continue;
+        const h = await scanForGrill(cfg.mac, false);   // a new router may have given it a new address
+        if (!h) continue;
+        if (h !== cfg.host) { cfg.host = h; saveCfg(); }
+      }
+    }
+    box.innerHTML = `<div class="hint">The grill is back on <b>${esc(ssid)}</b> at ${esc(cfg.host)}.</div>`;
+    toast('Grill is back online'); loadConfig().then(renderSettings); poll(); loadHistory(); syncWatch();
+    return;
+  }
+  box.innerHTML = `<div class="hint">Not back yet. If the Wi-Fi password was wrong, the grill reopens its hotspot within about 2 minutes. Run Grill rescue again then. Make sure this phone is on <b>${esc(ssid)}</b> too.</div>`;
 }
 
 /* ---------------- helpers ---------------- */

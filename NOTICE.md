@@ -12,5 +12,6 @@ distributed under the GNU GPL v3 (see LICENSE). As GPL-3.0 section 5(a) requires
 | 2026-12-12 | Branding: the display name is "EmberChute <model>" and there is a new favicon. Network names (`freefall800.local`, `freefall_800_*` hotspot) are unchanged for compatibility. |
 | 2026-12-12 | Added the EmberChute Android app (`app/`) and brand assets (`docs/brand/`). |
 | 2026-12-12 | Backup hotspot: a phone that joins (DHCP lease) holds it for 10 minutes even if it never loads a page (`src/network/dhcp.rs`, `src/network/l1.rs`); `OPTIONS` answered on every API route. |
+| 2026-12-12 | App: Grill rescue screen that joins the backup hotspot as an app-only network (`app/android/GrillPlugin.java`, `app/www/`). |
 
 The original FreeFall README is kept as `README-FreeFall.md`, unchanged except for a note at the top.
