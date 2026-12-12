@@ -34,6 +34,7 @@ pub(crate) static PARTITION_CSV_PATH: &str = concat!(
 /// Test Definition Modules
 mod api;
 mod api_validation;
+mod api_password;
 mod boot;
 mod control;
 mod device_config;

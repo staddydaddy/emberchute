@@ -348,6 +348,20 @@ impl WifiConfig {
     }
 }
 
+/// API password (EmberChute): empty turns the check off; otherwise every
+/// `/api/` request must carry `Authorization: Bearer <password>`.
+/// Printable ASCII without spaces, so it can go in a header unchanged.
+pub fn api_password(password: &str) -> Result<FixedStr<63>, ConfigError> {
+    let checked = match FixedStr::<63>::try_from(password) {
+        Ok(p) if matches!(p.len(), 0 | 8..=63) => p,
+        _ => return Err("Invalid API password length, must be 0 (off) or between 8 and 63 characters"),
+    };
+    if !password.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("API password may only use printable ASCII characters, without spaces");
+    }
+    Ok(checked)
+}
+
 /// The mDNS hostname becomes the single label `<hostname>.local`.
 pub fn mdns_hostname(name: &str) -> Result<FixedStr<63>, ConfigError> {
     let hostname = match FixedStr::<63>::try_from(name) {
@@ -381,6 +395,8 @@ pub struct DeviceConfig {
     pub temp_unit: TemperatureUnit,
     pub wifi_config: WifiConfig,
     pub mdns_hostname: FixedStr<63>,
+    /// Empty = API open (upstream behaviour).
+    pub api_password: FixedStr<63>,
 }
 
 impl Default for DeviceConfig {
@@ -426,6 +442,7 @@ impl Default for DeviceConfig {
                 _ => WifiConfig::default(),
             },
             mdns_hostname: MODEL_DEFAULTS.mdns_hostname.try_into().unwrap(),
+            api_password: "".try_into().unwrap(),
         }
     }
 }

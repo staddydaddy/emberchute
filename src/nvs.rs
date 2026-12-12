@@ -18,7 +18,7 @@ use log::{error, info};
 use crate::device_config::{
     ConfigError, DEVICE_CONFIG, DeviceConfig, FeedbackCombine, FeedbackSourceConfig, PIDConfig,
     TemperatureUnit, ThermistorCalCurvePoint, ThermistorCalibration, ThermocoupleCalibration,
-    WifiConfig, WifiMode, mdns_hostname,
+    WifiConfig, WifiMode, api_password, mdns_hostname,
 };
 use crate::shared_flash;
 use crate::thermistor;
@@ -128,6 +128,7 @@ impl DeviceConfig {
         );
 
         write_str(nvs, R1_KEY_MDNS_HOSTNAME, self.mdns_hostname.as_str());
+        write_str(nvs, R1_KEY_API_PWD, self.api_password.as_str());
 
         // Write accumulated flag bits
         flags.write(nvs, R1_KEY_FLAGS);
@@ -255,6 +256,8 @@ impl DeviceConfig {
             },
             wifi_config,
             mdns_hostname,
+            // Rev 0 predates the API password: off.
+            api_password: defaults.api_password,
         }
     }
 
@@ -357,6 +360,16 @@ impl DeviceConfig {
             defaults.feedback_source,
         );
 
+        // EmberChute: a key upstream firmware never writes. Missing = off.
+        // A recovery build (FREEFALL_RESET_API_PASSWORD set at build time)
+        // ignores the stored password, so a serial flash can unlock the API.
+        let api_password = match read_str(nvs, R1_KEY_API_PWD) {
+            Some(p) if option_env!("FREEFALL_RESET_API_PASSWORD").is_none_or(|v| v.is_empty()) => {
+                or_default("API password", api_password(&p), defaults.api_password)
+            }
+            _ => defaults.api_password,
+        };
+
         DeviceConfig {
             pid_config,
             board_ntc_cal,
@@ -372,6 +385,7 @@ impl DeviceConfig {
             },
             wifi_config,
             mdns_hostname,
+            api_password,
         }
     }
 
@@ -606,6 +620,7 @@ const R1_KEY_FB_COMBINE: &Key = &Key::from_str("fb_comb");
 const R1_KEY_WIFI_SSID: &Key = &Key::from_str("wifi_ssid");
 const R1_KEY_WIFI_PWD: &Key = &Key::from_str("wifi_pwd");
 const R1_KEY_MDNS_HOSTNAME: &Key = &Key::from_str("mdns_host");
+const R1_KEY_API_PWD: &Key = &Key::from_str("api_pwd");
 
 fn r1_read_thermistor_cals(
     nvs: &mut shared_flash::FlashNvs,

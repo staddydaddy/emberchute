@@ -66,6 +66,12 @@ pub struct ApiDeviceConfig {
     pub temp_unit_f: bool,
     pub wifi_config: ApiWifiConfig,
     pub mdns_hostname: String,
+    // EmberChute: API password. Never sent back, only whether one is set.
+    // POST: omitted = keep, null or "" = turn off, a string = set it.
+    #[serde(skip_deserializing)]
+    pub api_password_set: bool,
+    #[serde(default, skip_serializing)]
+    pub api_password: OptionalField<String>,
     // Device identity/build metadata, output-only (populated from efuse and
     // build.rs env vars on GET, ignored on POST).
     #[serde(skip_deserializing)]
@@ -135,6 +141,8 @@ impl From<DeviceConfig> for ApiDeviceConfig {
                 password: OptionalField::Missing,
             },
             mdns_hostname: config.mdns_hostname.into(),
+            api_password_set: !config.api_password.as_str().is_empty(),
+            api_password: OptionalField::Missing,
             mac_address: {
                 let bytes = esp_hal::efuse::base_mac_address();
                 let bytes = bytes.as_bytes();
@@ -250,6 +258,11 @@ impl ApiDeviceConfig {
                 password,
             )?,
             mdns_hostname: device_config::mdns_hostname(&self.mdns_hostname)?,
+            api_password: match &self.api_password {
+                OptionalField::Value(password) => device_config::api_password(password)?,
+                OptionalField::Null => device_config::api_password("")?,
+                OptionalField::Missing => current.api_password,
+            },
         })
     }
 }

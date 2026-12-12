@@ -87,11 +87,91 @@ const CORS_PREFLIGHT: Option<[(&str, &str); 4]> = match CORS_ALLOW_ORIGIN {
     Some(origin) => Some([
         ("Access-Control-Allow-Origin", origin),
         ("Access-Control-Allow-Methods", "GET, POST, OPTIONS"),
-        ("Access-Control-Allow-Headers", "content-type"),
+        ("Access-Control-Allow-Headers", "content-type, authorization"),
         ("Access-Control-Max-Age", "86400"),
     ]),
     None => None,
 };
+
+// ---------------------------------------------------------------------------
+// EmberChute: API password.
+//
+// When `DeviceConfig::api_password` is set, every request under `/api/`
+// (except CORS preflight) must carry `Authorization: Bearer <password>`.
+// The web app page itself (`/`) stays open; it asks for the password and
+// sends it. A wrong or missing password gets 401 after a short delay, which
+// slows guessing (each of the MAX_CONNECTIONS threads waits on its own).
+const AUTH_FAIL_DELAY: Duration = Duration::from_millis(400);
+
+fn needs_password(method: &str, path: &str) -> bool {
+    path.starts_with("/api/") && method != "OPTIONS"
+}
+
+// Constant-time comparison so the response time doesn't reveal how much of a
+// guess was right (the length still can, which is fine).
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Whether `authorization` (the raw header value, if any) satisfies the
+/// configured password. No password configured = always allowed.
+pub(crate) fn authorized(password: &str, authorization: Option<&[u8]>) -> bool {
+    if password.is_empty() {
+        return true;
+    }
+    let Some(value) = authorization else {
+        return false;
+    };
+    let Some(token) = value.strip_prefix(b"Bearer ") else {
+        return false;
+    };
+    same_bytes(token, password.as_bytes())
+}
+
+pub(crate) struct ApiPasswordLayer;
+
+impl<State, PathParameters> picoserve::routing::Layer<State, PathParameters> for ApiPasswordLayer {
+    type NextState = State;
+    type NextPathParameters = PathParameters;
+
+    async fn call_layer<
+        'a,
+        R: picoserve::io::Read + 'a,
+        NextLayer: picoserve::routing::Next<'a, R, Self::NextState, Self::NextPathParameters>,
+        W: picoserve::response::ResponseWriter<Error = R::Error>,
+    >(
+        &self,
+        next: NextLayer,
+        state: &State,
+        path_parameters: PathParameters,
+        request_parts: picoserve::request::RequestParts<'_>,
+        response_writer: W,
+    ) -> Result<picoserve::ResponseSent, W::Error> {
+        if needs_password(request_parts.method(), request_parts.path().encoded()) {
+            let password = crate::device_config::DEVICE_CONFIG
+                .anon_receiver()
+                .try_get()
+                .map(|config| config.api_password)
+                .unwrap_or_else(|| "".try_into().unwrap());
+            let header = request_parts.headers().get("authorization").map(|v| v.as_raw());
+            if !authorized(password.as_str(), header) {
+                embassy_time::Timer::after(AUTH_FAIL_DELAY).await;
+                let connection = next.into_connection().await?;
+                return picoserve::response::IntoResponse::write_to(
+                    picoserve::response::Response::new(
+                        StatusCode::UNAUTHORIZED,
+                        "Grill password required",
+                    )
+                    .with_headers(CORS_ORIGIN),
+                    connection,
+                    response_writer,
+                )
+                .await;
+            }
+        }
+        next.run(state, path_parameters, response_writer).await
+    }
+}
 
 // Number of concurrent HTTP connections supported, each one needs it's own "thread"
 pub const MAX_CONNECTIONS: usize = 6;
@@ -194,7 +274,7 @@ async fn serve_connection(net_stack: Stack<'_>) {
         "/api/panic",
         get::<&RefCell<ConnectionState>, (), _, _>(firmware::handle_panic_get),
     );
-    let app = app.with_state(&conn_state);
+    let app = app.layer(ApiPasswordLayer).with_state(&conn_state);
 
     // Connection buffers are heap allocated. This should be okay because they are a fixed size and
     // number of instances that are allocated when the network stack starts. So if this over-subscribes

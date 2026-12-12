@@ -1049,6 +1049,8 @@
           const xhr = new XMLHttpRequest();
           xhr.open('POST', `${this.apiUri}/ota`);
           xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+          const auth = this.api.authHeader();
+          if (auth) xhr.setRequestHeader('Authorization', auth);
           xhr.upload.onprogress = (e) => {
             if (e.lengthComputable) {
               this.configControls.firmwareUpload.textContent = `Uploading ${Math.round((e.loaded / e.total) * 100)}%`;

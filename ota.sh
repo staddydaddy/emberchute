@@ -10,6 +10,8 @@
 #   -m <model>, --model=<model>  model to build for (see MODELS in build.rs)
 #   -h, --help                   show this help
 #
+# EmberChute: if the grill has an API password, set FREEFALL_API_PASSWORD.
+#
 # The model can also be set with the FREEFALL_MODEL environment variable; the
 # option wins if both are given, and the default is gravity_800. Output files
 # are named after the model, so images for different models can sit side by side.
@@ -85,8 +87,16 @@ fi
 
 URL="http://${HOST}/api/ota"
 echo "Uploading to $URL ..."
+# EmberChute: a grill with an API password needs it. Taken from the
+# environment so it stays out of the shell history and the process list.
+AUTH=()
+if [ -n "${FREEFALL_API_PASSWORD:-}" ]; then
+  AUTH=(-H @-)
+fi
+printf 'Authorization: Bearer %s\n' "${FREEFALL_API_PASSWORD:-}" | \
 curl --fail-with-body --progress-bar --max-time 120 \
   -X POST \
+  "${AUTH[@]}" \
   -H "Content-Type: application/octet-stream" \
   --data-binary "@${IMAGE}" \
   "$URL"

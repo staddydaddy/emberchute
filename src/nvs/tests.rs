@@ -59,6 +59,7 @@ fn fields(c: &DeviceConfig) -> Vec<(&'static str, String)> {
     fields.push(("wifi_ssid", c.wifi_config.ssid.as_str().into()));
     fields.push(("wifi_password", c.wifi_config.password.as_str().into()));
     fields.push(("mdns_hostname", c.mdns_hostname.as_str().into()));
+    fields.push(("api_password", c.api_password.as_str().into()));
     fields
 }
 
@@ -105,6 +106,7 @@ fn custom_config() -> DeviceConfig {
         temp_unit: TemperatureUnit::Celsius,
         wifi_config: WifiConfig::new(WifiMode::Station, "HomeNet", "correct horse").unwrap(),
         mdns_hostname: mdns_hostname("smoker").unwrap(),
+        api_password: api_password("brisket-sauce").unwrap(),
     }
 }
 

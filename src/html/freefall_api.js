@@ -10,6 +10,39 @@
         constructor(base_uri, requestTimeoutMs = 4000) {
             this.base_uri = base_uri;
             this.requestTimeoutMs = requestTimeoutMs;
+            // EmberChute: API password, remembered in this browser.
+            this.password = FreeFallAPI._storedPassword();
+            this._asking = null;
+        }
+
+        static _storedPassword() {
+            try { return (typeof localStorage !== "undefined" && localStorage.getItem("freefall_api_password")) || ""; }
+            catch (e) { return ""; }
+        }
+
+        setPassword(password) {
+            this.password = password || "";
+            try {
+                if (typeof localStorage !== "undefined") {
+                    if (this.password) localStorage.setItem("freefall_api_password", this.password);
+                    else localStorage.removeItem("freefall_api_password");
+                }
+            } catch (e) { /* private mode: keep it for this page only */ }
+        }
+
+        // `Authorization` header value for requests made outside _request (OTA upload).
+        authHeader() { return this.password ? `Bearer ${this.password}` : null; }
+
+        // One prompt at a time, however many requests were refused together.
+        _askPassword(wrong) {
+            if (typeof window === "undefined" || typeof window.prompt !== "function") return Promise.resolve(null);
+            if (!this._asking) {
+                this._asking = new Promise((resolve) => {
+                    const answer = window.prompt(wrong ? "Wrong grill password. Try again:" : "This grill needs its API password:");
+                    resolve(answer);
+                }).finally(() => { setTimeout(() => { this._asking = null; }, 0); });
+            }
+            return this._asking;
         }
 
         async _request(path, options) {
@@ -20,7 +53,19 @@
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
             try {
-                const response = await fetch(`${this.base_uri}${path}`, { ...options, signal: controller.signal });
+                const send = () => {
+                    const headers = { ...((options && options.headers) || {}) };
+                    if (this.password) headers.Authorization = `Bearer ${this.password}`;
+                    return fetch(`${this.base_uri}${path}`, { ...options, headers, signal: controller.signal });
+                };
+                let response = await send();
+                if (response.status === 401) {
+                    const answer = await this._askPassword(!!this.password);
+                    if (answer) {
+                        this.setPassword(answer);
+                        response = await send();
+                    }
+                }
                 if (!response.ok) {
                     const detail = (await response.text().catch(() => "")).trim();
                     throw new Error(detail ? `${detail} (HTTP ${response.status})` : `HTTP error! status: ${response.status}`);
