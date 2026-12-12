@@ -11,10 +11,10 @@ fn main() {
     // Exposed to the crate as `cfg(model = "...")`, and `env!("MODEL")`, and env!("HW_MODEL_NAME").
     const DEFAULT_MODEL: &str = "gravity_800";
     const MODELS: [(&str, &str); 4] = [
-        ("gravity_560", "FreeFall 560"),
-        ("gravity_800", "FreeFall 800"),
-        ("gravity_1150", "FreeFall 1150"),
-        ("gravity_xt", "FreeFall XT"),
+        ("gravity_560", "EmberChute 560"),
+        ("gravity_800", "EmberChute 800"),
+        ("gravity_1150", "EmberChute 1150"),
+        ("gravity_xt", "EmberChute XT"),
     ];
     println!("cargo:rerun-if-env-changed=FREEFALL_MODEL");
     let model = env::var("FREEFALL_MODEL")
