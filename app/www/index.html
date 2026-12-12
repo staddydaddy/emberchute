@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0d1117">
+<title>EmberChute</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="brand.png" alt="">
+      <div>
+        <div class="brand-name">EmberChute</div>
+        <div class="brand-sub" id="grillModel">Gravity grill</div>
+      </div>
+    </div>
+    <button class="conn" id="conn" aria-label="Connection"><span class="dot"></span><span id="connText">Connecting…</span></button>
+  </header>
+
+  <main>
+    <!-- ======================= GRILL ======================= -->
+    <section class="tab active" id="tab-grill">
+
+      <div class="card hero" id="hero">
+        <div class="gauge-wrap">
+          <svg class="gauge" viewBox="0 0 200 200" id="gauge">
+            <defs>
+              <linearGradient id="gEmber" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0" stop-color="#ffb347"/><stop offset="1" stop-color="#ff4d1f"/>
+              </linearGradient>
+            </defs>
+            <path class="g-track" d="M 38.6 161.4 A 87 87 0 1 1 161.4 161.4"/>
+            <path class="g-fill" id="gFill" d="M 38.6 161.4 A 87 87 0 1 1 161.4 161.4"/>
+            <line class="g-tick" id="gTick" x1="100" y1="6" x2="100" y2="24"/>
+          </svg>
+          <div class="gauge-center">
+            <div class="g-label">Pit</div>
+            <div class="g-temp"><span id="pitTemp">--</span><span class="deg">°</span></div>
+            <button class="g-target" id="btnTarget">Target <b id="setTemp">--</b></button>
+          </div>
+        </div>
+        <div class="hero-side">
+          <div class="stat">
+            <div class="stat-k">Fan</div>
+            <div class="stat-v"><span id="fanPct">--</span><small>%</small></div>
+            <div class="meter"><i id="fanBar"></i></div>
+          </div>
+          <div class="stat">
+            <div class="stat-k" id="lidLabel">Lid</div>
+            <div class="stat-v small" id="lidState">--</div>
+          </div>
+          <div class="stat">
+            <div class="stat-k">Timer</div>
+            <div class="stat-v small mono" id="timerText">--</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="act" id="actPower"><svg viewBox="0 0 24 24"><path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span id="actPowerTxt">Power</span></button>
+        <button class="act" id="actTemp"><svg viewBox="0 0 24 24"><path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0Z"/><path d="M12 9v6"/></svg><span>Set temp</span></button>
+        <button class="act" id="actTimer"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5"/></svg><span>Timer</span></button>
+        <button class="act" id="actPause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg><span id="actPauseTxt">Pause fan</span></button>
+      </div>
+
+      <div class="card cookbar" id="cookbar">
+        <div class="cook-idle" id="cookIdle">
+          <div>
+            <div class="cb-title">No cook running</div>
+            <div class="cb-sub">Start a cook to log temps, alerts and notes</div>
+          </div>
+          <button class="btn primary" id="btnStartCook">Start cook</button>
+        </div>
+        <div class="cook-live hidden" id="cookLive">
+          <div class="rec"><i></i>REC</div>
+          <div class="cb-main">
+            <div class="cb-title" id="cookTitle">Brisket</div>
+            <div class="cb-sub"><span id="cookElapsed" class="mono">0:00</span> · <span id="cookNoteHint">tap to add notes</span></div>
+          </div>
+          <button class="btn ghost" id="btnEndCook">End</button>
+        </div>
+      </div>
+
+      <div class="section-h">Probes</div>
+      <div class="probes" id="probes"></div>
+
+      <div class="card chart-card">
+        <div class="chart-head">
+          <div class="section-h inline">Temperature</div>
+          <div class="chips" id="rangeChips">
+            <button data-r="1800">30m</button><button data-r="7200" class="on">2h</button><button data-r="21600">6h</button><button data-r="43200">12h</button>
+          </div>
+        </div>
+        <div class="chart-box"><canvas id="chart"></canvas><div class="chart-tip hidden" id="chartTip"></div></div>
+        <div class="legend" id="legend"></div>
+      </div>
+    </section>
+
+    <!-- ======================= COOKS ======================= -->
+    <section class="tab" id="tab-cooks">
+      <div class="page-h">
+        <h1>Cook log</h1>
+        <div class="muted" id="cookCount"></div>
+      </div>
+      <div id="cookList" class="cook-list"></div>
+    </section>
+
+    <!-- ======================= SETTINGS ======================= -->
+    <section class="tab" id="tab-settings">
+      <div class="page-h"><h1>Settings</h1></div>
+
+      <div class="card form">
+        <div class="form-h">Grill connection</div>
+        <label class="field"><span>Grill address</span>
+          <input id="setHost" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="e.g. 192.168.1.50">
+        </label>
+        <div class="hint">Works on home Wi-Fi, on the grill's own hotspot (192.168.4.1), and away from home with Tailscale on.</div>
+        <div class="row-btns">
+          <button class="btn" id="btnTestHost">Test</button>
+          <button class="btn" id="btnFindGrill">Find my grill</button>
+        </div>
+        <div class="kv" id="grillInfo"></div>
+      </div>
+
+      <div class="card form">
+        <div class="form-h">Grill password</div>
+        <div class="hint" id="pwHint"></div>
+        <div class="kv" id="pwInfo"></div>
+        <div class="row-btns" id="pwBtns"></div>
+      </div>
+
+      <div class="card form hidden" id="hsCard">
+        <div class="form-h">Backup hotspot</div>
+        <div class="hint">What the grill does when home Wi-Fi is down. Stock firmware opens a hotspot with a published password; anyone nearby could join it.</div>
+        <label class="switch-row"><span>Open a backup hotspot</span><input type="checkbox" id="hsOn"><i></i></label>
+        <div class="kv" id="hsInfo"></div>
+        <div class="row-btns" id="hsBtns"></div>
+      </div>
+
+      <div class="card form">
+        <div class="form-h">Units</div>
+        <div class="seg" id="segUnits"><button data-u="auto">Grill</button><button data-u="f">°F</button><button data-u="c">°C</button></div>
+      </div>
+
+      <div class="card form">
+        <div class="form-h">Alerts during a cook</div>
+        <div class="hint">Alerts come from the phone, even with the app closed, while a cook is running.</div>
+        <label class="switch-row"><span>Probe reached its target</span><input type="checkbox" id="alProbe" checked><i></i></label>
+        <label class="switch-row"><span>Probe almost done (10° early)</span><input type="checkbox" id="alAlmost" checked><i></i></label>
+        <label class="switch-row"><span>Pit too hot or too cold</span><input type="checkbox" id="alPit" checked><i></i></label>
+        <label class="field compact"><span>Pit alarm window (±°)</span><input id="alPitDev" type="number" inputmode="numeric" value="25"></label>
+        <label class="switch-row"><span>Timer finished</span><input type="checkbox" id="alTimer" checked><i></i></label>
+        <label class="switch-row"><span>Lost contact with the grill</span><input type="checkbox" id="alLost" checked><i></i></label>
+      </div>
+
+      <div class="card form">
+        <div class="form-h">About</div>
+        <div class="kv" id="aboutKv"></div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button class="on" data-tab="grill"><svg viewBox="0 0 24 24"><path d="M12 3c1 2.6-.5 4.1-1.7 5.5C9.1 9.9 8.2 11.3 8.2 13.2a3.8 3.8 0 0 0 7.6 0c0-1.3-.6-2.4-1.3-3.2.1 1.2-.3 2.1-1.2 2.5.3-2.2-.3-4.3-1.3-6.2Z"/><path d="M5 20h14"/></svg><span>Grill</span></button>
+    <button data-tab="cooks"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 10h8M8 14h8M8 18h5"/></svg><span>Cooks</span></button>
+    <button data-tab="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg><span>Settings</span></button>
+  </nav>
+
+  <!-- bottom sheet -->
+  <div class="scrim hidden" id="scrim"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
+  <div class="toast hidden" id="toast"></div>
+</div>
+<script src="chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

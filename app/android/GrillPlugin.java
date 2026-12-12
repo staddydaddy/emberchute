@@ -1,0 +1,130 @@
+package com.stables.grill;
+
+import android.Manifest;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
+/** window.Capacitor.Plugins.Grill (2026-12-11)
+ *  startWatch({host,id,title,unitF,probe,almost,almostC,pit,pitDevC,timer,lost}) / stopWatch(): the cook recorder + alerts service
+ *  readSamples({id}) / deleteSamples({id}): the service's JSON-lines log for a cook
+ *  writeFile / readFile / deleteFile({name[,text]}): saved cook graphs (app-private files/cooks/)
+ *  share({name,text,mime}): Android share sheet (CSV export). */
+@CapacitorPlugin(name = "Grill")
+public class GrillPlugin extends Plugin {
+    static final String PREFS = "grill_watch";
+
+    static File cookDir(Context c) { File d = new File(c.getFilesDir(), "cooks"); d.mkdirs(); return d; }
+
+    private static String safe(String name) {
+        if (name == null || !name.matches("[A-Za-z0-9._-]{1,80}") || name.contains("..")) return null;
+        return name;
+    }
+
+    @PluginMethod
+    public void startWatch(PluginCall call) {
+        Context c = getContext();
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            ActivityCompat.requestPermissions(getActivity(), new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7101);
+        String id = safe(call.getString("id"));
+        String host = call.getString("host", "");
+        if (id == null || host.isEmpty()) { call.reject("bad id/host"); return; }
+        SharedPreferences.Editor e = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        String prev = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("id", "");
+        if (!id.equals(prev)) e.putString("fired", "");          // new cook: forget alerts already sent
+        e.putString("host", host).putString("pw", call.getString("password", "")).putString("id", id).putString("title", call.getString("title", "Cook"))
+         .putBoolean("unitF", call.getBoolean("unitF", true))
+         .putBoolean("probe", call.getBoolean("probe", true)).putBoolean("almost", call.getBoolean("almost", true))
+         .putFloat("almostC", call.getFloat("almostC", 5.5f))
+         .putBoolean("pit", call.getBoolean("pit", true)).putFloat("pitDevC", call.getFloat("pitDevC", 14f))
+         .putBoolean("timer", call.getBoolean("timer", true)).putBoolean("lost", call.getBoolean("lost", true))
+         .putBoolean("on", true).apply();
+        Intent i = new Intent(c, GrillService.class);
+        ContextCompat.startForegroundService(c, i);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stopWatch(PluginCall call) {
+        Context c = getContext();
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on", false).apply();
+        c.stopService(new Intent(c, GrillService.class));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void readSamples(PluginCall call) {
+        String id = safe(call.getString("id"));
+        if (id == null) { call.reject("bad id"); return; }
+        readInto(call, new File(cookDir(getContext()), id + ".jsonl"));
+    }
+
+    @PluginMethod
+    public void deleteSamples(PluginCall call) {
+        String id = safe(call.getString("id"));
+        if (id != null) new File(cookDir(getContext()), id + ".jsonl").delete();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void writeFile(PluginCall call) {
+        String n = safe(call.getString("name"));
+        if (n == null) { call.reject("bad name"); return; }
+        try (FileOutputStream o = new FileOutputStream(new File(cookDir(getContext()), n))) {
+            o.write(call.getString("text", "").getBytes(StandardCharsets.UTF_8));
+            call.resolve();
+        } catch (Exception ex) { call.reject(ex.toString()); }
+    }
+
+    @PluginMethod
+    public void readFile(PluginCall call) {
+        String n = safe(call.getString("name"));
+        if (n == null) { call.reject("bad name"); return; }
+        readInto(call, new File(cookDir(getContext()), n));
+    }
+
+    @PluginMethod
+    public void deleteFile(PluginCall call) {
+        String n = safe(call.getString("name"));
+        if (n != null) new File(cookDir(getContext()), n).delete();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void share(PluginCall call) {
+        String n = safe(call.getString("name"));
+        if (n == null) { call.reject("bad name"); return; }
+        try {
+            File dir = new File(getContext().getCacheDir(), "exports"); dir.mkdirs();
+            File f = new File(dir, n);
+            try (FileOutputStream o = new FileOutputStream(f)) { o.write(call.getString("text", "").getBytes(StandardCharsets.UTF_8)); }
+            Uri u = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent send = new Intent(Intent.ACTION_SEND).setType(call.getString("mime", "text/plain"))
+                    .putExtra(Intent.EXTRA_STREAM, u).putExtra(Intent.EXTRA_SUBJECT, n)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(Intent.createChooser(send, n));
+            call.resolve();
+        } catch (Exception ex) { call.reject(ex.toString()); }
+    }
+
+    private void readInto(PluginCall call, File f) {
+        JSObject r = new JSObject();
+        try { r.put("text", f.exists() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : ""); call.resolve(r); }
+        catch (Exception ex) { call.reject(ex.toString()); }
+    }
+}

@@ -1,0 +1,17 @@
+{
+  "appId": "com.stables.grill",
+  "appName": "EmberChute",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "hostname": "localhost",
+    "cleartext": true
+  },
+  "android": {
+    "backgroundColor": "#0d1117",
+    "allowMixedContent": true
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false }
+  }
+}
