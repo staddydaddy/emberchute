@@ -38,8 +38,8 @@ import java.nio.file.Files;
  *  writeFile / readFile / deleteFile({name[,text]}): saved cook graphs (app-private files/cooks/)
  *  share({name,text,mime}): Android share sheet (CSV export).
  *  joinHotspot({prefix,password}) / leaveHotspot(): grill rescue (2026-12-12). Joins the grill's backup hotspot as an
- *  app-only network (Android 10+ asks the user to pick it) and routes this app's traffic through it, so mobile data
- *  can't take over the way it does when a browser is pointed at a Wi-Fi network with no internet. */
+ *  app-only network (Android 10+ asks the user to pick it). Only hotspotHttp requests use it (on its own sockets), so
+ *  mobile data can't take over, and the rest of the app keeps using the phone's normal network. */
 @CapacitorPlugin(name = "Grill")
 public class GrillPlugin extends Plugin {
     static final String PREFS = "grill_watch";
@@ -166,7 +166,6 @@ public class GrillPlugin extends Plugin {
         ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
             @Override public void onAvailable(Network n) {
                 hotspotNet = n;
-                cm.bindProcessToNetwork(n);
                 if (!done[0]) { done[0] = true; call.resolve(); }
             }
             @Override public void onUnavailable() {
@@ -174,7 +173,7 @@ public class GrillPlugin extends Plugin {
                 if (!done[0]) { done[0] = true; call.reject("No grill hotspot joined"); }
             }
             @Override public void onLost(Network n) {
-                if (hotspotCb == this) { cm.bindProcessToNetwork(null); hotspotNet = null; }
+                if (hotspotCb == this) hotspotNet = null;
             }
         };
         hotspotCb = cb;
