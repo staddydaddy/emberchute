@@ -142,8 +142,18 @@
         <div class="row-btns" id="hsBtns"></div>
       </div>
 
+      <div class="card form hidden" id="gsCard">
+        <div class="form-h">Grill settings</div>
+        <div class="hint">Saved on the grill itself, for every phone. Changes apply right away, also during a cook.</div>
+        <label class="switch-row"><span>Stop the fan when a door is open<small>Off: the fan keeps blowing with a door open.</small></span><input type="checkbox" id="gsLid"><i></i></label>
+        <label class="switch-row" id="gsCycleRow"><span>Display cycles through readings<small>Off: turn the knob to change reading.</small></span><input type="checkbox" id="gsCycle"><i></i></label>
+        <div class="field gs-units"><span>Grill display shows</span><div class="seg" id="gsUnits"><button data-f="1">°F</button><button data-f="0">°C</button></div></div>
+        <div class="kv" id="gsInfo"></div>
+        <div class="row-btns"><button class="btn" id="btnTempControl">Temperature control</button></div>
+      </div>
+
       <div class="card form">
-        <div class="form-h">Units</div>
+        <div class="form-h">Units in this app</div>
         <div class="seg" id="segUnits"><button data-u="auto">Grill</button><button data-u="f">°F</button><button data-u="c">°C</button></div>
       </div>
 

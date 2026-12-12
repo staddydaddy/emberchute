@@ -184,7 +184,7 @@ async function loadConfig() {
       $('#grillModel').textContent = modelName(c.hw_model) + ' · ' + fwName(c) + ' ' + (c.version || '');
       store.set('grillcfg', { fw: fwName(c), version: c.version, hw_model: c.hw_model, mac: c.mac_address, build: c.build_sha, host: cfg.host,
         pwSupport: 'api_password_set' in c, pwSet: !!c.api_password_set, branch: c.build_branch || '',
-        fbSupport: 'fallback_ap' in c, fbOn: c.fallback_ap !== false, fbPwSet: !!c.fallback_ap_password_set, ssid: (c.wifi_config || {}).ssid || '' });
+        fbSupport: 'fallback_ap' in c, fbOn: c.fallback_ap !== false, fbPwSet: !!c.fallback_ap_password_set, ssid: (c.wifi_config || {}).ssid || '', gs: grillSettings(c) });
     }
   } catch (e) { /* offline */ }
 }
@@ -688,6 +688,7 @@ function renderSettings() {
   $('#grillInfo').innerHTML = g ? `<div>Firmware</div><div>${esc(g.fw || 'FreeFall')} ${esc(g.version)}${g.build ? ' (' + esc(g.build) + ')' : ''}${g.branch && g.branch !== 'main' ? ' · ' + esc(g.branch) : ''}</div><div>Model</div><div>${esc(modelName(g.hw_model))}</div>${st && !('fan_pause' in st) ? '<div>Fan pause</div><div>needs FreeFall 0.3.0+</div>' : ''}<div>Grill ID</div><div>${esc(g.mac)}</div>` : '';
   renderPwCard(g);
   renderHotspotCard(g);
+  renderGrillSettings(g);
   $('#aboutKv').innerHTML = `<div>App</div><div>EmberChute ${APP_VER.startsWith('@') ? 'dev' : APP_VER}</div><div>Cooks saved</div><div>${cooks().length}</div><div>Runs on</div><div>${IOS ? 'iPhone' : NATIVE ? 'Android' : 'Browser'}</div>`;
 }
 function forgetGrill() {   // new address: drop everything shown from the old one
@@ -859,6 +860,94 @@ function openHotspotPassword() {
     if (await saveHotspot({ fallback_ap_password: a.value }, 'Hotspot password saved')) { store.set('hspw', a.value); closeSheet(); }
   };
   setTimeout(() => a.focus(), 250);
+}
+
+/* ---------------- grill settings: the grill's own config (stock FreeFall and EmberChute) ---------------- */
+const PID_FIELDS = [   // key, label, firmware default
+  ['gain_p', 'Proportional gain', 5], ['gain_i', 'Integral gain', 0.5], ['gain_d', 'Derivative gain', 1],
+  ['integral_limit', 'Integral limit', 100], ['ff_gain', 'Feedforward gain (%/°C)', 0.01685], ['ff_offset', 'Feedforward offset (%)', 2.4908]];
+const GS_KEYS = ['lid_switch_enable', 'display_auto_cycle', 'temp_unit_f', 'feedback_thermocouple', 'feedback_probe', 'feedback_combine', ...PID_FIELDS.map((f) => f[0])];
+const COMBINE = { average: 'Average', median: 'Median', midrange: 'Midrange' };
+function grillSettings(c) {   // null when the firmware doesn't report them all (then the card stays hidden)
+  if (!c || !GS_KEYS.every((k) => k in c || k === 'display_auto_cycle')) return null;
+  return Object.fromEntries(GS_KEYS.filter((k) => k in c).map((k) => [k, c[k]]));
+}
+const num6 = (v) => String(+(+v).toPrecision(6));   // the grill stores 32-bit floats: hide their noise
+const sameSetting = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= 1e-5 * Math.max(1, Math.abs(a)) : JSON.stringify(a) === JSON.stringify(b));
+function sourceText(s) {
+  const on = [s.feedback_thermocouple ? 'pit sensor' : null, ...s.feedback_probe.map((p, i) => (p ? 'probe ' + (i + 1) : null))].filter(Boolean);
+  return on.join(' + ') + (on.length > 1 ? ' (' + (COMBINE[s.feedback_combine] || s.feedback_combine).toLowerCase() + ')' : '');
+}
+function renderGrillSettings(g) {
+  const s = g && g.gs;
+  $('#gsCard').classList.toggle('hidden', !s);
+  if (!s) return;
+  $('#gsLid').checked = s.lid_switch_enable;
+  $('#gsCycleRow').classList.toggle('hidden', !('display_auto_cycle' in s)); $('#gsCycle').checked = !!s.display_auto_cycle;
+  $$('#gsUnits button').forEach((b) => b.classList.toggle('on', (b.dataset.f === '1') === s.temp_unit_f));
+  $('#gsInfo').innerHTML = `<div>Fan follows</div><div>${esc(sourceText(s))}</div><div>P / I / D</div><div>${num6(s.gain_p)} / ${num6(s.gain_i)} / ${num6(s.gain_d)}</div>`;
+}
+// Save, then read back: the grill answers before it has applied the change, so "saved" means the grill says so.
+let gsBusy = false;
+async function saveGrillSettings(patch, msg) {
+  if (gsBusy) { renderSettings(); return false; }
+  gsBusy = true;
+  try {
+    await postConfigPatch(patch, 'lid_switch_enable', "This grill doesn't have these settings");
+    let ok = false;
+    for (let i = 0; i < 4 && !ok; i++) {
+      await new Promise((r) => setTimeout(r, 400));
+      const c = await api('GET', '/api/config', null, 5000);
+      ok = Object.keys(patch).every((k) => sameSetting(patch[k], c[k]));
+    }
+    if (!ok) throw new Error("the grill didn't keep the change");
+    toast(msg); return true;
+  } catch (e) {
+    if (isLockReply(e)) askPassword(!!grillPw);
+    else toast(e instanceof ApiError ? 'Not saved: ' + e.message : "Couldn't confirm the change: " + (e.message || 'no answer from the grill'), true);
+    return false;
+  } finally { gsBusy = false; await loadConfig(); renderSettings(); poll(); }
+}
+$('#gsLid').addEventListener('change', (e) => { const on = e.target.checked; saveGrillSettings({ lid_switch_enable: on }, on ? 'Fan stops when a door opens' : 'Fan keeps running with a door open'); });
+$('#gsCycle').addEventListener('change', (e) => { const on = e.target.checked; saveGrillSettings({ display_auto_cycle: on }, on ? 'Display cycles through readings' : 'Display stays on one reading'); });
+$$('#gsUnits button').forEach((b) => (b.onclick = () => saveGrillSettings({ temp_unit_f: b.dataset.f === '1' }, 'Grill shows ' + b.textContent)));
+$('#btnTempControl').onclick = async () => {
+  let s;
+  try { s = grillSettings(await api('GET', '/api/config', null, 5000)); }   // always edit what the grill has now
+  catch (e) { if (isLockReply(e)) askPassword(!!grillPw); else toast("Couldn't reach the grill", true); return; }
+  if (!s) { toast("This grill doesn't have these settings", true); return; }
+  openTempControl(s);
+};
+
+function openTempControl(s) {
+  const el = openSheet(`<h2>Temperature control</h2>
+    <div class="form-h">Temperature the fan follows</div>
+    <label class="switch-row"><span>Pit sensor</span><input type="checkbox" id="tcTc"${s.feedback_thermocouple ? ' checked' : ''}><i></i></label>
+    ${s.feedback_probe.map((p, i) => `<label class="switch-row"><span>Probe ${i + 1}</span><input type="checkbox" class="tcP"${p ? ' checked' : ''}><i></i></label>`).join('')}
+    <div class="hint">Use a probe only if it hangs in the pit air, never one in meat: the fan would chase the meat's temperature and overheat the pit.</div>
+    <label class="field"><span>If more than one is on, use their</span><select id="tcComb">${Object.keys(COMBINE).map((k) => `<option value="${k}"${k === s.feedback_combine ? ' selected' : ''}>${COMBINE[k]}</option>`).join('')}</select></label>
+    <div class="form-h">Fan tuning</div>
+    <div class="hint">Most people never need these. Change one number at a time.</div>
+    ${PID_FIELDS.map(([k, label]) => `<label class="field compact"><span>${label}</span><input type="text" inputmode="${k.startsWith('ff_') ? 'text' : 'decimal'}" autocomplete="off" data-k="${k}" value="${num6(s[k])}"></label>`).join('')}
+    <button class="btn block" id="tcDef">Fill in the default tuning</button>
+    <button class="btn primary block" id="tcSave">Save to grill</button>`);
+  const inputs = [...el.querySelectorAll('[data-k]')];
+  el.querySelector('#tcDef').onclick = () => { inputs.forEach((i) => { i.value = PID_FIELDS.find((f) => f[0] === i.dataset.k)[2]; }); toast('Filled in. Tap Save to grill to use them.'); };
+  el.querySelector('#tcSave').onclick = async () => {
+    const want = { feedback_thermocouple: el.querySelector('#tcTc').checked, feedback_probe: [...el.querySelectorAll('.tcP')].map((x) => x.checked), feedback_combine: el.querySelector('#tcComb').value };
+    if (!want.feedback_thermocouple && !want.feedback_probe.some(Boolean)) { toast('Turn on at least one temperature', true); return; }
+    for (const i of inputs) {
+      const raw = i.value.trim().replace(',', '.'), v = Number(raw), label = PID_FIELDS.find((f) => f[0] === i.dataset.k)[1];
+      if (!raw || !Number.isFinite(v) || Math.abs(v) > 10000) { toast(label + ' needs a number', true); i.focus(); return; }
+      if (v < 0 && !i.dataset.k.startsWith('ff_')) { toast(label + " can't be negative", true); i.focus(); return; }
+      want[i.dataset.k] = raw === num6(s[i.dataset.k]) ? s[i.dataset.k] : v;
+    }
+    const patch = Object.fromEntries(Object.entries(want).filter(([k, v]) => !sameSetting(v, s[k])));
+    if (!Object.keys(patch).length) { closeSheet(); toast('Nothing changed'); return; }
+    const btn = el.querySelector('#tcSave'); btn.disabled = true; btn.textContent = 'Saving…';
+    if (await saveGrillSettings(patch, 'Temperature control saved')) closeSheet();
+    else { btn.disabled = false; btn.textContent = 'Save to grill'; }
+  };
 }
 
 /* ---------------- grill rescue: reach the grill on its backup hotspot ---------------- */
