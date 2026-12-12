@@ -278,7 +278,7 @@ function renderProbes() {
     else if (tr && tr.stall) { tagTxt = 'Stall'; tagCls = 'stall'; }
     tag.textContent = tagTxt; tag.className = 'p-tag ' + tagCls + (tagTxt ? '' : ' hidden');
     let eta = '';
-    if (t != null && tg != null && t < tg && tr && tr.rate > 0.02) eta = '~' + dur((tg - t) / tr.rate * 60);
+    if (t != null && tg != null && t < tg && tr && tr.rate > 0.02) eta = '~' + dur((tg - t) / tr.rate);
     $('.p-eta', el).textContent = eta;
     const start = tr && tr.first != null ? Math.min(tr.first, t) : 4;
     $('.p-bar i', el).style.width = (t != null && tg != null ? Math.max(3, Math.min(100, (t - start) / Math.max(1, tg - start) * 100)) : 0) + '%';

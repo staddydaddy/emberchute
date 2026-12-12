@@ -26,6 +26,10 @@ import os, hmac
 EMBERCHUTE = len(sys.argv) > 5 and sys.argv[5] == "1"   # EmberChute firmware: optional API password
 API_PW = os.environ.get("MOCK_API_PW", "") if EMBERCHUTE else ""
 FB = {"on": True, "pw": ""}                          # EmberChute firmware: backup hotspot settings
+# settings the grill keeps itself (GET/POST /api/config), firmware defaults
+CFG = {"gain_p": 5.0, "gain_i": 0.5, "gain_d": 1.0, "integral_limit": 100.0, "ff_gain": 0.01685, "ff_offset": 2.4908,
+       "feedback_thermocouple": True, "feedback_probe": [False] * 4, "feedback_combine": "average",
+       "lid_switch_enable": True, "display_auto_cycle": True}
 F2C = lambda f: (f - 32) / 1.8
 MIN_C, MAX_C = F2C(32), F2C(800)
 MAX_TIMER = 99 * 3600 + 59 * 60
@@ -130,7 +134,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/config":
                 cfg = {"version": VERSION + "-mock", "hw_model": MODEL,
                        "mac_address": "E8:31:CD:00:00:01", "mdns_hostname": "freefall" + MODEL.split("_")[1],
-                       "temp_unit_f": S["temp_unit_f"], "gain_p": 5.0,
+                       "temp_unit_f": S["temp_unit_f"], **CFG,
                        "wifi_config": {"station_mode": True, "ssid": "mock"}}
                 if not HAS_MODEL:
                     del cfg["hw_model"]
@@ -158,12 +162,20 @@ class H(BaseHTTPRequestHandler):
         raw = self.rfile.read(n)
         if self.locked():
             return
-        if u.path == "/api/config" and EMBERCHUTE:
+        if u.path == "/api/config":
             global API_PW
             try:
                 c = json.loads(raw or b"{}")
             except ValueError:
                 return self.send(400, "Invalid JSON", "text/plain")
+            if not (c.get("feedback_thermocouple", True) or any(c.get("feedback_probe", []))):
+                return self.send(400, "At least one temperature feedback source must be selected", "text/plain")
+            if c.get("integral_limit", 0) < 0:
+                return self.send(400, "integral_limit must not be negative", "text/plain")
+            CFG.update({k: c[k] for k in CFG if c.get(k) is not None})
+            S["temp_unit_f"] = bool(c.get("temp_unit_f", S["temp_unit_f"]))
+            if not EMBERCHUTE:
+                return self.send(200, "", "text/plain")
             if "api_password" in c:
                 pw = c["api_password"] or ""
                 if pw and not (8 <= len(pw) <= 63 and all(0x21 <= ord(ch) <= 0x7e for ch in pw)):
