@@ -302,3 +302,42 @@ Reboots the device unconditionally. Does not require any payload, an empty POST 
 ### Response
 
 `200 OK`, `"Rebooting"`. The device resets ~500ms after the response is sent.
+
+---
+
+## EmberChute additions
+
+EmberChute adds these fields to `GET`/`POST /api/config`. All of them are **optional in a POST**: a client that leaves them out
+(stock FreeFall clients, the Home Assistant integration) keeps the current values.
+
+| Field | GET | POST |
+|---|---|---|
+| `api_password_set` | `true` when an API password is set | ignored (output-only) |
+| `api_password` | never returned | string: set (8–63 printable ASCII, no spaces); `null` or `""`: turn it off; omitted: keep |
+| `fallback_ap` | `false` when the backup hotspot is turned off | `true`/`false`; omitted: keep |
+| `fallback_ap_password_set` | `true` when the backup hotspot has a private password | ignored (output-only) |
+| `fallback_ap_password` | never returned | string: set (8–63 bytes); `null` or `""`: use the published default; omitted: keep |
+
+### Authentication
+
+When an API password is set, every `/api/` request (including `POST /api/ota`) must carry:
+
+```
+Authorization: Bearer <password>
+```
+
+Otherwise the grill answers `401 Unauthorized` (body `Grill password required`) after a 400 ms delay. The web page (`/`) and CORS
+preflight (`OPTIONS`) stay open so the browser can load the page and ask for the password. The comparison is constant-time.
+
+A forgotten password locks firmware updates too, so recovery goes over USB: build the recovery image with
+`FREEFALL_RESET_API_PASSWORD=1 ./build-docker.sh`, flash the ELF with espflash (see README-FreeFall.md, "Flashing Firmware"),
+let it boot once (that erases the stored password), then install the normal image.
+
+### Backup hotspot
+
+If home Wi-Fi can't be reached within 60 s, the grill opens its backup hotspot (with `fallback_ap_password` when set), or, with
+`fallback_ap: false`, keeps retrying home Wi-Fi without ever opening one. From the hotspot it retries home Wi-Fi after 5 minutes,
+once the hotspot has been idle (no HTTP requests) for 3 minutes.
+
+Note: with `fallback_ap: false`, nobody (including you) can reach the grill over Wi-Fi while home Wi-Fi is down. Change the grill's
+Wi-Fi settings *before* changing your router's network name or password.

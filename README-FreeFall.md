@@ -1,3 +1,5 @@
+> **Note:** this is the original FreeFall 800 README by prbs23, kept unchanged for reference. EmberChute-specific information is in [README.md](README.md). Report EmberChute problems on the EmberChute issue tracker, not FreeFall's.
+
 <h1>FreeFall 800</h1>
 Open source and stand alone firmware for MasterBuilt Gravity 800 and XT charcoal smoker/grills.
 
