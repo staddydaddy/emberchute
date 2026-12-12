@@ -363,10 +363,15 @@ impl DeviceConfig {
         // EmberChute: a key upstream firmware never writes. Missing = off.
         // A recovery build (FREEFALL_RESET_API_PASSWORD set at build time)
         // ignores the stored password, so a serial flash can unlock the API.
-        let api_password = match read_str(nvs, R1_KEY_API_PWD) {
-            Some(p) if option_env!("FREEFALL_RESET_API_PASSWORD").is_none_or(|v| v.is_empty()) => {
-                or_default("API password", api_password(&p), defaults.api_password)
+        let reset_build = option_env!("FREEFALL_RESET_API_PASSWORD").is_some_and(|v| !v.is_empty());
+        if reset_build {
+            // Erase it for good, so flashing the normal firmware back keeps it off.
+            if nvs.delete(NAMESPACE, R1_KEY_API_PWD).is_ok() {
+                error!("Recovery build: API password erased");
             }
+        }
+        let api_password = match read_str(nvs, R1_KEY_API_PWD) {
+            Some(p) if !reset_build => or_default("API password", api_password(&p), defaults.api_password),
             _ => defaults.api_password,
         };
 
