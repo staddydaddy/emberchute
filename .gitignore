@@ -27,3 +27,6 @@ target/
 
 # Ignore gitlab-ci-local cache files
 .gitlab-ci-local/
+
+# EmberChute: cargo cache used by build-docker.sh
+.cargo-home/

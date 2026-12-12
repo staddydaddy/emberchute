@@ -65,7 +65,7 @@ ELF="${RELEASE_DIR}/freefall_fw_${FREEFALL_MODEL}"
 IMAGE="${ELF}.ota.bin"
 
 echo "Building release firmware for ${FREEFALL_MODEL}..."
-cargo build --release
+cargo build --release --locked   # EmberChute: Cargo.lock is committed and pinned (see build-docker.sh)
 # Cargo writes every model to the same path, so keep a per-model copy.
 cp "${RELEASE_DIR}/freefall_fw" "$ELF"
 
