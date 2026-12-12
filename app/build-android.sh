@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the EmberChute Android app (debug-signed APK).
+# Build the EmberChute Android app (release APK, signed with the Android debug key).
 #
 # Needs: Node.js 20+, JDK 21, and the Android SDK (ANDROID_HOME set, platform 36+ and build-tools installed).
 # Optional environment:
@@ -43,7 +43,10 @@ cp -r "$SRC"/android/res/. android/app/src/main/res/
 CODE=$(date +%y%j%H%M)
 sed -i -E "s/versionCode [0-9]+/versionCode $CODE/; s/versionName \"[^\"]*\"/versionName \"$VER\"/" "$G"
 python3 "$SRC/icon/icons.py" "$SRC/icon-src.png" android/app/src/main/res
-cd android && ./gradlew --no-daemon -q assembleDebug
+# Release build (not debuggable), signed with the same key as before so it installs over older versions.
+# No minifying: Capacitor finds the plugin classes by name.
+grep -q 'signingConfig signingConfigs.debug' "$G" || sed -i 's#minifyEnabled true#minifyEnabled false\n            signingConfig signingConfigs.debug#' "$G"
+cd android && ./gradlew --no-daemon -q assembleRelease
 mkdir -p "$SRC/dist"
-cp app/build/outputs/apk/debug/app-debug.apk "$SRC/dist/emberchute-$VER.apk"
+cp app/build/outputs/apk/release/app-release.apk "$SRC/dist/emberchute-$VER.apk"
 echo "built $SRC/dist/emberchute-$VER.apk (versionCode $CODE)"

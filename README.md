@@ -13,6 +13,8 @@ the grill's local network API and its backup Wi-Fi hotspot. Everything else is F
 > hotspot have been tested and work, and it ran for two hours without a restart. Not yet done: a real cook. FreeFall's own warning still applies:
 > don't expose the grill to the internet, and you flash at your own risk.
 
+**[Download the Android app and Gravity 800 firmware](../../releases)**, with install steps.
+
 ## Why
 
 Stock FreeFall trusts the local network completely:
@@ -69,15 +71,15 @@ Android and iPhone use the same screens. These were taken in a browser at phone 
   </tr>
 </table>
 
-### Build the app
+### Get the app
 
-Build it with [`app/build-android.sh`](app/build-android.sh). An iPhone version is in progress: [`app/ios/`](app/ios) (`EC_MAC=user@your-mac app/ios/build.sh`) runs and connects on an iPhone, but cook logging, alerts and Grill rescue aren't tested there yet. On iPhone, cook logging and alerts only run while the app is open (iOS pauses apps in the background), so the screen stays on during a cook. [`app/mock/mockgrill.py`](app/mock/mockgrill.py) is a fake grill for testing without one.
+Download the APK from [Releases](../../releases), or build it with [`app/build-android.sh`](app/build-android.sh). An iPhone version is in progress: [`app/ios/`](app/ios) (`EC_MAC=user@your-mac app/ios/build.sh`) runs and connects on an iPhone, but cook logging, alerts and Grill rescue aren't tested there yet. On iPhone, cook logging and alerts only run while the app is open (iOS pauses apps in the background), so the screen stays on during a cook. [`app/mock/mockgrill.py`](app/mock/mockgrill.py) is a fake grill for testing without one.
 
 ## Install the firmware
 
 EmberChute installs like any FreeFall update. Settings, calibration and Wi-Fi are kept.
 
-1. If your grill already runs FreeFall, open its web page → **Firmware** and upload `freefall_fw_gravity_800.ota.bin`, or run `./ota.sh <grill-address>`.
+1. If your grill already runs FreeFall, open its web page → **Firmware** and upload `emberchute_gravity_800.ota.bin` from [Releases](../../releases) (Gravity 800 only), or run `./ota.sh <grill-address>`.
 2. If it still runs Masterbuilt's firmware, follow FreeFall's USB flashing steps in [README-FreeFall.md](README-FreeFall.md#flashing-firmware).
 3. Then set your passwords, from the app or with `POST /api/config`.
 
