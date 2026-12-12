@@ -9,8 +9,10 @@ the grill's local network API and its backup Wi-Fi hotspot. Everything else is F
 > Report EmberChute problems [here](../../issues), not to FreeFall.
 
 > **Status: beta.** The firmware builds reproducibly and passes the simulator test suite (178 tests). On a real Gravity 800
-> controller (not yet in a cook), the API password, recovery build, password-protected updates and the backup
-> hotspot have been tested and work, and it ran for two hours without a restart. Not yet done: a real cook. FreeFall's own warning still applies:
+> controller, the API password, recovery build, password-protected updates and the backup
+> hotspot have been tested and work, and it ran for two hours on the bench without a restart. It has now done its first real cook: a little over an hour without a restart, including 28 minutes at a 400°F
+> setpoint that averaged 402°F (97% of readings within 10°F) on the default fan tuning. That is one cook on one grill. Not yet tested in a cook:
+> meat probes, long low-and-slow cooks, and other grill models. FreeFall's own warning still applies:
 > don't expose the grill to the internet, and you flash at your own risk.
 
 **[Download the Android app and Gravity 800 firmware](../../releases)**, with install steps.
