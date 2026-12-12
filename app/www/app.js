@@ -41,6 +41,8 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (m) => ({ '&':
 /* ---------------- http ---------------- */
 // Grill API password (EmberChute firmware). Kept apart from cfg so it never ends up in an export.
 let grillPw = store.get('pw', '');
+const AP_HOST = '192.168.4.1';   // the grill's backup hotspot (grill rescue)
+let rescueOn = false;              // joined to it through Grill.joinHotspot
 const setGrillPw = (pw) => { grillPw = pw || ''; if (grillPw) store.set('pw', grillPw); else store.del('pw'); };
 let locked = false;            // the grill answered 401: it needs a password we don't have (or ours is wrong)
 const isLockReply = (e) => e instanceof ApiError && e.code === 401;
@@ -48,6 +50,11 @@ function hdrs(body) { const h = body ? { 'Content-Type': 'application/json' } : 
 function baseUrl(host) { host = (host || cfg.host || '').trim(); return /^https?:\/\//.test(host) ? host.replace(/\/+$/, '') : 'http://' + host; }
 async function api(method, path, body, timeout = 4000, host) {
   const url = baseUrl(host) + path;
+  if (NATIVE && rescueOn && host === AP_HOST) {   // grill rescue: on the hotspot's own sockets
+    const r = await Grill.hotspotHttp({ url, method, headers: hdrs(body), body: body ? JSON.stringify(body) : undefined, timeout });
+    if (r.status >= 400) throw new ApiError(r.status, r.data || '');
+    try { return JSON.parse(r.data); } catch (e) { return r.data; }
+  }
   if (Http) {
     const r = await Http.request({ url, method, headers: hdrs(body),
       data: body, connectTimeout: timeout, readTimeout: timeout + 4000, responseType: 'text' });
@@ -857,9 +864,7 @@ function openHotspotPassword() {
 // After about a minute without home Wi-Fi the grill opens its own hotspot (freefall_800_XXXXXX at 192.168.4.1).
 // A browser often can't reach it: Android keeps traffic on mobile data when a Wi-Fi network has no internet.
 // The app joins it as an app-only network instead (Grill.joinHotspot), so that can't happen.
-const AP_HOST = '192.168.4.1';
 const AP_DEFAULT_PW = { gravity_560: 'Gravity560', gravity_800: 'Gravity800', gravity_1150: 'Gravity1150', gravity_xt: 'GravityXT' };
-let rescueOn = false;
 function leaveRescue() { if (rescueOn && NATIVE) Grill.leaveHotspot().catch(() => {}); rescueOn = false; }
 
 function openRescue() {
@@ -889,7 +894,7 @@ function openRescue() {
       await rescueStart(el.querySelector('#rsBody'));
     } catch (e) {
       go.disabled = false; go.textContent = "Connect to the grill's hotspot";
-      toast("Didn't join. Is the hotspot up, and is the password right?", true);
+      toast("Didn't join: " + ((e && e.message) || 'is the hotspot up, and is the password right?'), true);
     }
   };
 }
@@ -900,7 +905,9 @@ async function rescueStart(box) {
   try { c = await api('GET', '/api/config', null, 6000, AP_HOST); }
   catch (e) {
     if (isLockReply(e)) { rescueUnlock(box); return; }
-    box.innerHTML = `<div class="hint">Joined, but the grill didn't answer at ${AP_HOST}.</div><button class="btn block" id="rsRetry">Try again</button>`;
+    const why = String(e && e.message || e);
+    const vpn = /EPERM|not permitted/i.test(why);
+    box.innerHTML = `<div class="hint">${vpn ? 'A VPN on this phone is blocking the grill\'s hotspot (it is set to block connections without the VPN). Turn the VPN off for a minute, then try again.' : `Joined, but the grill didn't answer at ${AP_HOST}.`}<br><small>${esc(why)}</small></div><button class="btn block" id="rsRetry">Try again</button>`;
     box.querySelector('#rsRetry').onclick = () => rescueStart(box); return;
   }
   if (!isFreeFall(c)) { box.innerHTML = '<div class="hint">Something answered, but it is not a FreeFall grill.</div>'; return; }

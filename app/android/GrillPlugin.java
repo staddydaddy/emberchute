@@ -21,7 +21,13 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Iterator;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -139,6 +145,7 @@ public class GrillPlugin extends Plugin {
 
     /* ---------------- grill rescue: the backup hotspot as an app-only network ---------------- */
     private ConnectivityManager.NetworkCallback hotspotCb;
+    private volatile Network hotspotNet;
 
     @PluginMethod
     public void joinHotspot(PluginCall call) {
@@ -158,6 +165,7 @@ public class GrillPlugin extends Plugin {
         final boolean[] done = { false };
         ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
             @Override public void onAvailable(Network n) {
+                hotspotNet = n;
                 cm.bindProcessToNetwork(n);
                 if (!done[0]) { done[0] = true; call.resolve(); }
             }
@@ -166,12 +174,42 @@ public class GrillPlugin extends Plugin {
                 if (!done[0]) { done[0] = true; call.reject("No grill hotspot joined"); }
             }
             @Override public void onLost(Network n) {
-                if (hotspotCb == this) cm.bindProcessToNetwork(null);
+                if (hotspotCb == this) { cm.bindProcessToNetwork(null); hotspotNet = null; }
             }
         };
         hotspotCb = cb;
         try { cm.requestNetwork(req, cb, 120000); }
         catch (Exception ex) { hotspotCb = null; call.reject(ex.toString()); }
+    }
+
+    /** hotspotHttp({url,method,headers,body,timeout}) -> {status,data}: one request sent on the joined hotspot's own
+     *  sockets (Network.openConnection), so it reaches the grill whatever the phone does with its default route. */
+    @PluginMethod
+    public void hotspotHttp(PluginCall call) {
+        Network n = hotspotNet;
+        if (n == null) { call.reject("Not joined to the grill's hotspot"); return; }
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) n.openConnection(new URL(call.getString("url")));
+            int to = call.getInt("timeout", 6000);
+            c.setConnectTimeout(to); c.setReadTimeout(to + 4000);
+            c.setRequestMethod(call.getString("method", "GET"));
+            JSObject h = call.getObject("headers", new JSObject());
+            for (Iterator<String> it = h.keys(); it.hasNext(); ) { String k = it.next(); c.setRequestProperty(k, h.getString(k)); }
+            String body = call.getString("body");
+            if (body != null) {
+                c.setDoOutput(true);
+                try (OutputStream o = c.getOutputStream()) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
+            }
+            int st = c.getResponseCode();
+            InputStream in = st >= 400 ? c.getErrorStream() : c.getInputStream();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            if (in != null) try (InputStream i = in) { byte[] b = new byte[4096]; int r; while ((r = i.read(b)) > 0) buf.write(b, 0, r); }
+            JSObject res = new JSObject();
+            res.put("status", st); res.put("data", buf.toString("UTF-8"));
+            call.resolve(res);
+        } catch (Exception ex) { call.reject(ex.getClass().getSimpleName() + ": " + ex.getMessage()); }
+        finally { if (c != null) c.disconnect(); }
     }
 
     @PluginMethod
@@ -183,6 +221,7 @@ public class GrillPlugin extends Plugin {
     private void dropHotspot(ConnectivityManager cm) {
         if (hotspotCb == null) return;
         cm.bindProcessToNetwork(null);
+        hotspotNet = null;
         try { cm.unregisterNetworkCallback(hotspotCb); } catch (Exception ignored) { }
         hotspotCb = null;
     }
