@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/brand/banner.png" alt="EmberChute" width="800"></p>
 
-**EmberChute** is firmware and an Android app for Masterbuilt Gravity Series charcoal grills (560 / 800 / 1150 / XT).
+**EmberChute** is firmware and a phone app (Android, with iPhone in testing) for Masterbuilt Gravity Series charcoal grills (560 / 800 / 1150 / XT).
 The firmware is a fork of [FreeFall 800](https://gitlab.com/prbs23/freefall_800) by prbs23. It adds security hardening for
 the grill's local network API and its backup Wi-Fi hotspot. Everything else is FreeFall 0.3.2, unchanged.
 
@@ -51,6 +51,25 @@ The new settings are fields on `GET`/`POST /api/config`. See [doc/api.md](doc/ap
 - Grill settings: door switch, display, which sensor the fan follows, and fan tuning (PID).
 - On EmberChute firmware: Settings to set the grill's API password and the backup hotspot's password or off switch.
 - **Grill rescue (experimental, not working yet on the phones tested)**: when the grill is off your Wi-Fi (new router, new password, outage), the app joins the grill's hotspot itself and lets you pick a network. Phone browsers often can't reach the hotspot page, because Android keeps traffic on mobile data when a Wi-Fi network has no internet. Needs Android 10 or newer. An always-on VPN set to block connections without the VPN stops it (and any browser) reaching the hotspot: turn the VPN off for a minute.
+
+### Screenshots
+
+Android and iPhone use the same screens. These were taken in a browser at phone size, with a simulated grill and a made-up cook.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/grill.png" alt="Live pit temperature, fan, timer and probes" width="250"><br>Live view</td>
+    <td align="center"><img src="docs/screenshots/probes-graph.png" alt="Probe targets with time estimates, and the temperature graph" width="250"><br>Probes and graph</td>
+    <td align="center"><img src="docs/screenshots/cook-detail.png" alt="A saved cook with its graph, stats and rating" width="250"><br>Finished cook</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/cooks.png" alt="List of saved cooks" width="250"><br>Cook log</td>
+    <td align="center"><img src="docs/screenshots/settings.png" alt="Grill settings: door switch, display and units" width="250"><br>Grill settings</td>
+    <td align="center"><img src="docs/screenshots/temperature-control.png" alt="Sensor source and fan tuning" width="250"><br>Temperature control</td>
+  </tr>
+</table>
+
+### Build the app
 
 Build it with [`app/build-android.sh`](app/build-android.sh). An iPhone version is in progress: [`app/ios/`](app/ios) (`EC_MAC=user@your-mac app/ios/build.sh`) runs and connects on an iPhone, but cook logging, alerts and Grill rescue aren't tested there yet. On iPhone, cook logging and alerts only run while the app is open (iOS pauses apps in the background), so the screen stays on during a cook. [`app/mock/mockgrill.py`](app/mock/mockgrill.py) is a fake grill for testing without one.
 
